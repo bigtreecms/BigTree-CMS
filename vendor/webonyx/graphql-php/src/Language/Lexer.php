@@ -1,122 +1,101 @@
-<?php
-
-declare(strict_types=1);
+<?php declare(strict_types=1);
 
 namespace GraphQL\Language;
 
 use GraphQL\Error\SyntaxError;
-use GraphQL\Utils\BlockString;
 use GraphQL\Utils\Utils;
-use function chr;
-use function hexdec;
-use function mb_convert_encoding;
-use function ord;
-use function pack;
-use function preg_match;
-use function substr;
 
 /**
- * A Lexer is a stateful stream generator in that every time
- * it is advanced, it returns the next token in the Source. Assuming the
- * source lexes, the final Token emitted by the lexer will be of kind
- * EOF, after which the lexer will repeatedly return the same EOF token
- * whenever called.
+ * A lexer is a stateful stream generator, it returns the next token in the Source when advanced.
+ * Assuming the source is valid, the final returned token will be EOF,
+ * after which the lexer will repeatedly return the same EOF token whenever called.
  *
- * Algorithm is O(N) both on memory and time
+ * Algorithm is O(N) both on memory and time.
+ *
+ * @phpstan-import-type ParserOptions from Parser
+ *
+ * @see \GraphQL\Tests\Language\LexerTest
  */
 class Lexer
 {
-    private const TOKEN_BANG      = 33;
-    private const TOKEN_HASH      = 35;
-    private const TOKEN_DOLLAR    = 36;
-    private const TOKEN_AMP       = 38;
-    private const TOKEN_PAREN_L   = 40;
-    private const TOKEN_PAREN_R   = 41;
-    private const TOKEN_DOT       = 46;
-    private const TOKEN_COLON     = 58;
-    private const TOKEN_EQUALS    = 61;
-    private const TOKEN_AT        = 64;
+    // https://spec.graphql.org/October2021/#sec-Punctuators
+    private const TOKEN_BANG = 33;
+    private const TOKEN_DOLLAR = 36;
+    private const TOKEN_AMP = 38;
+    private const TOKEN_PAREN_L = 40;
+    private const TOKEN_PAREN_R = 41;
+    private const TOKEN_DOT = 46;
+    private const TOKEN_COLON = 58;
+    private const TOKEN_EQUALS = 61;
+    private const TOKEN_AT = 64;
     private const TOKEN_BRACKET_L = 91;
     private const TOKEN_BRACKET_R = 93;
-    private const TOKEN_BRACE_L   = 123;
-    private const TOKEN_PIPE      = 124;
-    private const TOKEN_BRACE_R   = 125;
-
-    /** @var Source */
-    public $source;
-
-    /** @var bool[] */
-    public $options;
+    private const TOKEN_BRACE_L = 123;
+    private const TOKEN_PIPE = 124;
+    private const TOKEN_BRACE_R = 125;
 
     /**
-     * The previously focused non-ignored token.
-     *
-     * @var Token
+     * Bytes that must be individually inspected while scanning a string body:
+     * the closing quote ("), the escape character (\), and all C0 control
+     * characters (0x00-0x1F) except TAB (0x09), which is a legal, unescaped
+     * SourceCharacter per the GraphQL spec and is scanned through like any
+     * other ordinary character.
      */
-    public $lastToken;
+    private const STRING_STOP_BYTES = "\"\\\x00\x01\x02\x03\x04\x05\x06\x07\x08\x0a\x0b\x0c\x0d\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f";
 
-    /**
-     * The currently focused non-ignored token.
-     *
-     * @var Token
-     */
-    public $token;
+    /** Ignored single-byte characters that never start or end a line, so runs of them can be skipped in bulk. */
+    private const HORIZONTAL_WHITESPACE_BYTES = "\t ,";
 
-    /**
-     * The (1-indexed) line containing the current token.
-     *
-     * @var int
-     */
-    public $line;
+    public Source $source;
 
-    /**
-     * The character offset at which the current line begins.
-     *
-     * @var int
-     */
-    public $lineStart;
+    /** @phpstan-var ParserOptions */
+    public array $options;
 
-    /**
-     * Current cursor position for UTF8 encoding of the source
-     *
-     * @var int
-     */
-    private $position;
+    /** The previously focused non-ignored token. */
+    public Token $lastToken;
 
-    /**
-     * Current cursor position for ASCII representation of the source
-     *
-     * @var int
-     */
-    private $byteStreamPosition;
+    /** The currently focused non-ignored token. */
+    public Token $token;
 
-    /**
-     * @param bool[] $options
-     */
+    /** The (1-indexed) line containing the current token. */
+    public int $line = 1;
+
+    /** The character offset at which the current line begins. */
+    public int $lineStart = 0;
+
+    /** Current cursor position for UTF8 encoding of the source. */
+    private int $position = 0;
+
+    /** Current cursor position for ASCII representation of the source. */
+    private int $byteStreamPosition = 0;
+
+    /** @phpstan-param ParserOptions $options */
     public function __construct(Source $source, array $options = [])
     {
-        $startOfFileToken = new Token(Token::SOF, 0, 0, 0, 0, null);
+        $startOfFileToken = new Token(Token::SOF, 0, 0, 0, 0);
 
-        $this->source    = $source;
-        $this->options   = $options;
+        $this->source = $source;
+        $this->options = $options;
         $this->lastToken = $startOfFileToken;
-        $this->token     = $startOfFileToken;
-        $this->line      = 1;
-        $this->lineStart = 0;
-        $this->position  = $this->byteStreamPosition = 0;
+        $this->token = $startOfFileToken;
     }
 
     /**
-     * @return Token
+     * @throws \JsonException
+     * @throws SyntaxError
      */
-    public function advance()
+    public function advance(): Token
     {
         $this->lastToken = $this->token;
 
         return $this->token = $this->lookahead();
     }
 
-    public function lookahead()
+    /**
+     * @throws \JsonException
+     * @throws SyntaxError
+     */
+    public function lookahead(): Token
     {
         $token = $this->token;
         if ($token->kind !== Token::EOF) {
@@ -129,19 +108,22 @@ class Lexer
     }
 
     /**
-     * @return Token
-     *
+     * @throws \JsonException
      * @throws SyntaxError
      */
-    private function readToken(Token $prev)
+    private function readToken(Token $prev): Token
     {
+        if ($prev->kind === Token::SOF) {
+            $this->assertValidUTF8();
+        }
+
         $bodyLength = $this->source->length;
 
         $this->positionAfterWhitespace();
         $position = $this->position;
 
         $line = $this->line;
-        $col  = 1 + $position - $this->lineStart;
+        $col = 1 + $position - $this->lineStart;
 
         if ($position >= $bodyLength) {
             return new Token(Token::EOF, $bodyLength, $bodyLength, $line, $col, $prev);
@@ -151,19 +133,19 @@ class Lexer
         [, $code, $bytes] = $this->readChar(true);
 
         switch ($code) {
-            case self::TOKEN_BANG:
+            case self::TOKEN_BANG: // !
                 return new Token(Token::BANG, $position, $position + 1, $line, $col, $prev);
-            case self::TOKEN_HASH: // #
+            case 35: // #
                 $this->moveStringCursor(-1, -1 * $bytes);
 
                 return $this->readComment($line, $col, $prev);
-            case self::TOKEN_DOLLAR:
+            case self::TOKEN_DOLLAR: // $
                 return new Token(Token::DOLLAR, $position, $position + 1, $line, $col, $prev);
-            case self::TOKEN_AMP:
+            case self::TOKEN_AMP: // &
                 return new Token(Token::AMP, $position, $position + 1, $line, $col, $prev);
-            case self::TOKEN_PAREN_L:
+            case self::TOKEN_PAREN_L: // (
                 return new Token(Token::PAREN_L, $position, $position + 1, $line, $col, $prev);
-            case self::TOKEN_PAREN_R:
+            case self::TOKEN_PAREN_R: // )
                 return new Token(Token::PAREN_R, $position, $position + 1, $line, $col, $prev);
             case self::TOKEN_DOT: // .
                 [, $charCode1] = $this->readChar(true);
@@ -172,25 +154,25 @@ class Lexer
                 if ($charCode1 === self::TOKEN_DOT && $charCode2 === self::TOKEN_DOT) {
                     return new Token(Token::SPREAD, $position, $position + 3, $line, $col, $prev);
                 }
-                break;
-            case self::TOKEN_COLON:
-                return new Token(Token::COLON, $position, $position + 1, $line, $col, $prev);
-            case self::TOKEN_EQUALS:
-                return new Token(Token::EQUALS, $position, $position + 1, $line, $col, $prev);
-            case self::TOKEN_AT:
-                return new Token(Token::AT, $position, $position + 1, $line, $col, $prev);
-            case self::TOKEN_BRACKET_L:
-                return new Token(Token::BRACKET_L, $position, $position + 1, $line, $col, $prev);
-            case self::TOKEN_BRACKET_R:
-                return new Token(Token::BRACKET_R, $position, $position + 1, $line, $col, $prev);
-            case self::TOKEN_BRACE_L:
-                return new Token(Token::BRACE_L, $position, $position + 1, $line, $col, $prev);
-            case self::TOKEN_PIPE:
-                return new Token(Token::PIPE, $position, $position + 1, $line, $col, $prev);
-            case self::TOKEN_BRACE_R:
-                return new Token(Token::BRACE_R, $position, $position + 1, $line, $col, $prev);
 
-            // A-Z
+                break;
+            case self::TOKEN_COLON: // :
+                return new Token(Token::COLON, $position, $position + 1, $line, $col, $prev);
+            case self::TOKEN_EQUALS: // =
+                return new Token(Token::EQUALS, $position, $position + 1, $line, $col, $prev);
+            case self::TOKEN_AT: // @
+                return new Token(Token::AT, $position, $position + 1, $line, $col, $prev);
+            case self::TOKEN_BRACKET_L: // [
+                return new Token(Token::BRACKET_L, $position, $position + 1, $line, $col, $prev);
+            case self::TOKEN_BRACKET_R: // ]
+                return new Token(Token::BRACKET_R, $position, $position + 1, $line, $col, $prev);
+            case self::TOKEN_BRACE_L: // {
+                return new Token(Token::BRACE_L, $position, $position + 1, $line, $col, $prev);
+            case self::TOKEN_PIPE: // |
+                return new Token(Token::PIPE, $position, $position + 1, $line, $col, $prev);
+            case self::TOKEN_BRACE_R: // }
+                return new Token(Token::BRACE_R, $position, $position + 1, $line, $col, $prev);
+                // A-Z
             case 65:
             case 66:
             case 67:
@@ -248,8 +230,7 @@ class Lexer
             case 122:
                 return $this->moveStringCursor(-1, -1 * $bytes)
                     ->readName($line, $col, $prev);
-
-            // -
+                // -
             case 45:
                 // 0-9
             case 48:
@@ -264,11 +245,11 @@ class Lexer
             case 57:
                 return $this->moveStringCursor(-1, -1 * $bytes)
                     ->readNumber($line, $col, $prev);
-
-            // "
+                // "
             case 34:
-                [, $nextCode]     = $this->readChar();
-                [, $nextNextCode] = $this->moveStringCursor(1, 1)->readChar();
+                [, $nextCode] = $this->readChar();
+                [, $nextNextCode] = $this->moveStringCursor(1, 1)
+                    ->readChar();
 
                 if ($nextCode === 34 && $nextNextCode === 34) {
                     return $this->moveStringCursor(-2, (-1 * $bytes) - 1)
@@ -279,14 +260,27 @@ class Lexer
                     ->readString($line, $col, $prev);
         }
 
-        throw new SyntaxError(
-            $this->source,
-            $position,
-            $this->unexpectedCharacterMessage($code)
-        );
+        throw new SyntaxError($this->source, $position, $this->unexpectedCharacterMessage($code));
     }
 
-    private function unexpectedCharacterMessage($code)
+    /** @throws SyntaxError */
+    private function assertValidUTF8(): void
+    {
+        $body = $this->source->body;
+        if (mb_check_encoding($body, 'UTF-8')) {
+            return;
+        }
+
+        $scrubbedBody = mb_scrub($body, 'UTF-8');
+        $invalidByteOffset = strspn($body ^ $scrubbedBody, "\0");
+        $invalidByte = strtoupper(bin2hex($body[$invalidByteOffset]));
+        $validPrefix = substr($body, 0, $invalidByteOffset);
+
+        throw new SyntaxError($this->source, mb_strlen($validPrefix, 'UTF-8'), "Invalid UTF-8 byte: 0x{$invalidByte}");
+    }
+
+    /** @throws \JsonException */
+    private function unexpectedCharacterMessage(?int $code): string
     {
         // SourceCharacter
         if ($code < 0x0020 && $code !== 0x0009 && $code !== 0x000A && $code !== 0x000D) {
@@ -294,8 +288,7 @@ class Lexer
         }
 
         if ($code === 39) {
-            return "Unexpected single quote character ('), did you mean to use " .
-                'a double quote (")?';
+            return 'Unexpected single quote character (\'), did you mean to use a double quote (")?';
         }
 
         return 'Cannot parse the unexpected character ' . Utils::printCharCode($code) . '.';
@@ -305,27 +298,14 @@ class Lexer
      * Reads an alphanumeric + underscore name from the source.
      *
      * [_A-Za-z][_0-9A-Za-z]*
-     *
-     * @param int $line
-     * @param int $col
-     *
-     * @return Token
      */
-    private function readName($line, $col, Token $prev)
+    private function readName(int $line, int $col, Token $prev): Token
     {
-        $value         = '';
-        $start         = $this->position;
-        [$char, $code] = $this->readChar();
-
-        while ($code !== null && (
-                $code === 95 || // _
-                ($code >= 48 && $code <= 57) || // 0-9
-                ($code >= 65 && $code <= 90) || // A-Z
-                ($code >= 97 && $code <= 122) // a-z
-            )) {
-            $value        .= $char;
-            [$char, $code] = $this->moveStringCursor(1, 1)->readChar();
-        }
+        $start = $this->position;
+        $body = $this->source->body;
+        $length = strspn($body, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_', $this->byteStreamPosition);
+        $value = substr($body, $this->byteStreamPosition, $length);
+        $this->moveStringCursor($length, $length);
 
         return new Token(
             Token::NAME,
@@ -345,40 +325,32 @@ class Lexer
      * Int:   -?(0|[1-9][0-9]*)
      * Float: -?(0|[1-9][0-9]*)(\.[0-9]+)?((E|e)(+|-)?[0-9]+)?
      *
-     * @param int $line
-     * @param int $col
-     *
-     * @return Token
-     *
+     * @throws \JsonException
      * @throws SyntaxError
      */
-    private function readNumber($line, $col, Token $prev)
+    private function readNumber(int $line, int $col, Token $prev): Token
     {
-        $value         = '';
-        $start         = $this->position;
+        $value = '';
+        $start = $this->position;
         [$char, $code] = $this->readChar();
 
         $isFloat = false;
 
         if ($code === 45) { // -
-            $value        .= $char;
+            $value .= $char;
             [$char, $code] = $this->moveStringCursor(1, 1)->readChar();
         }
 
         // guard against leading zero's
         if ($code === 48) { // 0
-            $value        .= $char;
+            $value .= $char;
             [$char, $code] = $this->moveStringCursor(1, 1)->readChar();
 
             if ($code >= 48 && $code <= 57) {
-                throw new SyntaxError(
-                    $this->source,
-                    $this->position,
-                    'Invalid number, unexpected digit after 0: ' . Utils::printCharCode($code)
-                );
+                throw new SyntaxError($this->source, $this->position, 'Invalid number, unexpected digit after 0: ' . Utils::printCharCode($code));
             }
         } else {
-            $value        .= $this->readDigits();
+            $value .= $this->readDigits();
             [$char, $code] = $this->readChar();
         }
 
@@ -386,20 +358,21 @@ class Lexer
             $isFloat = true;
             $this->moveStringCursor(1, 1);
 
-            $value        .= $char;
-            $value        .= $this->readDigits();
+            $value .= $char;
+            $value .= $this->readDigits();
             [$char, $code] = $this->readChar();
         }
 
         if ($code === 69 || $code === 101) { // E e
-            $isFloat       = true;
-            $value        .= $char;
+            $isFloat = true;
+            $value .= $char;
             [$char, $code] = $this->moveStringCursor(1, 1)->readChar();
 
             if ($code === 43 || $code === 45) { // + -
                 $value .= $char;
                 $this->moveStringCursor(1, 1);
             }
+
             $value .= $this->readDigits();
         }
 
@@ -415,9 +388,12 @@ class Lexer
     }
 
     /**
-     * Returns string with all digits + changes current string cursor position to point to the first char after digits
+     * Returns string with all digits + changes current string cursor position to point to the first char after digits.
+     *
+     * @throws \JsonException
+     * @throws SyntaxError
      */
-    private function readDigits()
+    private function readDigits(): string
     {
         [$char, $code] = $this->readChar();
 
@@ -425,7 +401,7 @@ class Lexer
             $value = '';
 
             do {
-                $value        .= $char;
+                $value .= $char;
                 [$char, $code] = $this->moveStringCursor(1, 1)->readChar();
             } while ($code >= 48 && $code <= 57); // 0 - 9
 
@@ -436,40 +412,54 @@ class Lexer
             $code = null;
         }
 
-        throw new SyntaxError(
-            $this->source,
-            $this->position,
-            'Invalid number, expected digit but got: ' . Utils::printCharCode($code)
-        );
+        throw new SyntaxError($this->source, $this->position, 'Invalid number, expected digit but got: ' . Utils::printCharCode($code));
     }
 
     /**
-     * @param int $line
-     * @param int $col
-     *
-     * @return Token
-     *
+     * @throws \JsonException
      * @throws SyntaxError
      */
-    private function readString($line, $col, Token $prev)
+    private function readString(int $line, int $col, Token $prev): Token
     {
         $start = $this->position;
 
-        // Skip leading quote and read first string char:
-        [$char, $code, $bytes] = $this->moveStringCursor(1, 1)->readChar();
+        // Skip leading quote
+        $this->moveStringCursor(1, 1);
 
-        $chunk = '';
+        // Bulk-scan runs of bytes that need no special handling via strcspn()
+        // (a single native call) instead of decoding/validating one UTF-8
+        // character at a time.
+        //
+        // The stop-byte set includes ASCII control characters (0x00-0x1F),
+        // not just backslash/quote/line-terminators, because
+        // assertValidStringCharacterCode() must still reject most of them.
+        // See self::STRING_STOP_BYTES for details on the excluded TAB (0x09).
+
+        $body = $this->source->body;
+        $bodyLength = strlen($body);
         $value = '';
 
-        while ($code !== null &&
-            // not LineTerminator
-            $code !== 10 && $code !== 13
-        ) {
-            // Closing Quote (")
-            if ($code === 34) {
-                $value .= $chunk;
+        while (true) {
+            $byteStart = $this->byteStreamPosition;
+            $runLength = strcspn($body, self::STRING_STOP_BYTES, $byteStart);
 
-                // Skip quote
+            if ($runLength > 0) {
+                $chunk = substr($body, $byteStart, $runLength);
+                $value .= $chunk;
+                // $this->position counts decoded characters, not bytes: use
+                // mb_strlen() to get the codepoint count for multi-byte UTF-8 content.
+                $this->position += mb_strlen($chunk, 'UTF-8');
+                $this->byteStreamPosition = $byteStart + $runLength;
+            }
+
+            $bytePos = $this->byteStreamPosition;
+            if ($bytePos >= $bodyLength) {
+                break; // EOF mid-string
+            }
+
+            $code = ord($body[$bytePos]);
+
+            if ($code === 34) { // Closing Quote (")
                 $this->moveStringCursor(1, 1);
 
                 return new Token(
@@ -483,99 +473,93 @@ class Lexer
                 );
             }
 
-            $this->assertValidStringCharacterCode($code, $this->position);
-            $this->moveStringCursor(1, $bytes);
-
-            if ($code === 92) { // \
-                $value   .= $chunk;
-                [, $code] = $this->readChar(true);
-
-                switch ($code) {
-                    case 34:
-                        $value .= '"';
-                        break;
-                    case 47:
-                        $value .= '/';
-                        break;
-                    case 92:
-                        $value .= '\\';
-                        break;
-                    case 98:
-                        $value .= chr(8);
-                        break; // \b (backspace)
-                    case 102:
-                        $value .= "\f";
-                        break;
-                    case 110:
-                        $value .= "\n";
-                        break;
-                    case 114:
-                        $value .= "\r";
-                        break;
-                    case 116:
-                        $value .= "\t";
-                        break;
-                    case 117:
-                        $position = $this->position;
-                        [$hex]    = $this->readChars(4, true);
-                        if (! preg_match('/[0-9a-fA-F]{4}/', $hex)) {
-                            throw new SyntaxError(
-                                $this->source,
-                                $position - 1,
-                                'Invalid character escape sequence: \\u' . $hex
-                            );
-                        }
-
-                        $code = hexdec($hex);
-
-                        // UTF-16 surrogate pair detection and handling.
-                        $highOrderByte = $code >> 8;
-                        if (0xD8 <= $highOrderByte && $highOrderByte <= 0xDF) {
-                            [$utf16Continuation] = $this->readChars(6, true);
-                            if (! preg_match('/^\\\u[0-9a-fA-F]{4}$/', $utf16Continuation)) {
-                                throw new SyntaxError(
-                                    $this->source,
-                                    $this->position - 5,
-                                    'Invalid UTF-16 trailing surrogate: ' . $utf16Continuation
-                                );
-                            }
-                            $surrogatePairHex = $hex . substr($utf16Continuation, 2, 4);
-                            $value           .= mb_convert_encoding(pack('H*', $surrogatePairHex), 'UTF-8', 'UTF-16');
-                            break;
-                        }
-
-                        $this->assertValidStringCharacterCode($code, $position - 2);
-
-                        $value .= Utils::chr($code);
-                        break;
-                    default:
-                        throw new SyntaxError(
-                            $this->source,
-                            $this->position - 1,
-                            'Invalid character escape sequence: \\' . Utils::chr($code)
-                        );
-                }
-                $chunk = '';
-            } else {
-                $chunk .= $char;
+            if ($code === 10 || $code === 13) { // LineTerminator
+                break;
             }
 
-            [$char, $code, $bytes] = $this->readChar();
+            // Any other control character reaching here must be invalid
+            // (TAB, the only legal one, is excluded from the stop-byte set).
+            $this->assertValidStringCharacterCode($code, $this->position);
+
+            // $code === 92 (\), i.e. an escape sequence.
+            $this->moveStringCursor(1, 1);
+            [, $code] = $this->readChar(true);
+
+            // null means EOF; checked separately since switch is not a strict comparison.
+            if ($code === null) {
+                break;
+            }
+
+            switch ($code) {
+                case 34:
+                    $value .= '"';
+                    break;
+                case 47:
+                    $value .= '/';
+                    break;
+                case 92:
+                    $value .= '\\';
+                    break;
+                case 98:
+                    $value .= chr(8); // \b (backspace)
+                    break;
+                case 102:
+                    $value .= "\f";
+                    break;
+                case 110:
+                    $value .= "\n";
+                    break;
+                case 114:
+                    $value .= "\r";
+                    break;
+                case 116:
+                    $value .= "\t";
+                    break;
+                case 117:
+                    $position = $this->position;
+                    [$hex] = $this->readChars(4);
+                    if (preg_match('/[0-9a-fA-F]{4}/', $hex) !== 1) {
+                        throw new SyntaxError($this->source, $position - 1, "Invalid character escape sequence: \\u{$hex}");
+                    }
+
+                    $code = hexdec($hex);
+                    assert(is_int($code), 'Since only a single char is read');
+
+                    // UTF-16 surrogate pair detection and handling.
+                    $highOrderByte = $code >> 8;
+                    if ($highOrderByte >= 0xD8 && $highOrderByte <= 0xDF) {
+                        [$utf16Continuation] = $this->readChars(6);
+                        if (preg_match('/^\\\u[0-9a-fA-F]{4}$/', $utf16Continuation) !== 1) {
+                            throw new SyntaxError($this->source, $this->position - 5, 'Invalid UTF-16 trailing surrogate: ' . $utf16Continuation);
+                        }
+
+                        $surrogatePairHex = $hex . substr($utf16Continuation, 2, 4);
+                        $value .= mb_convert_encoding(pack('H*', $surrogatePairHex), 'UTF-8', 'UTF-16');
+                        break;
+                    }
+
+                    $this->assertValidStringCharacterCode($code, $position - 2);
+
+                    $value .= Utils::chr($code);
+                    break;
+                default:
+                    $chr = Utils::chr($code);
+                    throw new SyntaxError($this->source, $this->position - 1, "Invalid character escape sequence: \\{$chr}");
+            }
         }
 
-        throw new SyntaxError(
-            $this->source,
-            $this->position,
-            'Unterminated string.'
-        );
+        throw new SyntaxError($this->source, $this->position, 'Unterminated string.');
     }
 
     /**
      * Reads a block string token from the source file.
      *
      * """("?"?(\\"""|\\(?!=""")|[^"\\]))*"""
+     *
+     * @throws \JsonException
+     * @throws SyntaxError
      */
-    private function readBlockString($line, $col, Token $prev)
+    private function readBlockString(int $line, int $col, Token $prev): Token
     {
         $start = $this->position;
 
@@ -589,7 +573,7 @@ class Lexer
             // Closing Triple-Quote (""")
             if ($code === 34) {
                 // Move 2 quotes
-                [, $nextCode]     = $this->moveStringCursor(1, 1)->readChar();
+                [, $nextCode] = $this->moveStringCursor(1, 1)->readChar();
                 [, $nextNextCode] = $this->moveStringCursor(1, 1)->readChar();
 
                 if ($nextCode === 34 && $nextNextCode === 34) {
@@ -604,7 +588,7 @@ class Lexer
                         $line,
                         $col,
                         $prev,
-                        BlockString::value($value)
+                        BlockString::dedentBlockStringLines($value)
                     );
                 }
 
@@ -615,55 +599,61 @@ class Lexer
             $this->assertValidBlockStringCharacterCode($code, $this->position);
             $this->moveStringCursor(1, $bytes);
 
-            [, $nextCode]         = $this->readChar();
-            [, $nextNextCode]     = $this->moveStringCursor(1, 1)->readChar();
+            [, $nextCode] = $this->readChar();
+            [, $nextNextCode] = $this->moveStringCursor(1, 1)->readChar();
             [, $nextNextNextCode] = $this->moveStringCursor(1, 1)->readChar();
 
             // Escape Triple-Quote (\""")
-            if ($code === 92 &&
-                $nextCode === 34 &&
-                $nextNextCode === 34 &&
-                $nextNextNextCode === 34
+            if (
+                $code === 92
+                && $nextCode === 34
+                && $nextNextCode === 34
+                && $nextNextNextCode === 34
             ) {
                 $this->moveStringCursor(1, 1);
                 $value .= $chunk . '"""';
-                $chunk  = '';
+                $chunk = '';
             } else {
+                // move cursor back to before the first quote
                 $this->moveStringCursor(-2, -2);
+
+                if ($code === 10) { // new line
+                    ++$this->line;
+                    $this->lineStart = $this->position;
+                }
+
                 $chunk .= $char;
             }
 
             [$char, $code, $bytes] = $this->readChar();
         }
 
-        throw new SyntaxError(
-            $this->source,
-            $this->position,
-            'Unterminated string.'
-        );
+        throw new SyntaxError($this->source, $this->position, 'Unterminated string.');
     }
 
-    private function assertValidStringCharacterCode($code, $position)
+    /**
+     * @throws \JsonException
+     * @throws SyntaxError
+     */
+    private function assertValidStringCharacterCode(int $code, int $position): void
     {
         // SourceCharacter
         if ($code < 0x0020 && $code !== 0x0009) {
-            throw new SyntaxError(
-                $this->source,
-                $position,
-                'Invalid character within String: ' . Utils::printCharCode($code)
-            );
+            $char = Utils::printCharCode($code);
+            throw new SyntaxError($this->source, $position, "Invalid character within String: {$char}");
         }
     }
 
-    private function assertValidBlockStringCharacterCode($code, $position)
+    /**
+     * @throws \JsonException
+     * @throws SyntaxError
+     */
+    private function assertValidBlockStringCharacterCode(int $code, int $position): void
     {
         // SourceCharacter
         if ($code < 0x0020 && $code !== 0x0009 && $code !== 0x000A && $code !== 0x000D) {
-            throw new SyntaxError(
-                $this->source,
-                $position,
-                'Invalid character within String: ' . Utils::printCharCode($code)
-            );
+            $char = Utils::printCharCode($code);
+            throw new SyntaxError($this->source, $position, "Invalid character within String: {$char}");
         }
     }
 
@@ -671,18 +661,26 @@ class Lexer
      * Reads from body starting at startPosition until it finds a non-whitespace
      * or commented character, then places cursor to the position of that character.
      */
-    private function positionAfterWhitespace()
+    private function positionAfterWhitespace(): void
     {
+        $body = $this->source->body;
+
         while ($this->position < $this->source->length) {
+            // Tab, space, and comma runs carry no line/column bookkeeping, so
+            // an entire run can be consumed in one native scan instead of one
+            // readChar()/moveStringCursor() call per character.
+            $run = strspn($body, self::HORIZONTAL_WHITESPACE_BYTES, $this->byteStreamPosition);
+            if ($run > 0) {
+                $this->moveStringCursor($run, $run);
+            }
+
             [, $code, $bytes] = $this->readChar();
 
-            // Skip whitespace
-            // tab | space | comma | BOM
-            if ($code === 9 || $code === 32 || $code === 44 || $code === 0xFEFF) {
+            if ($code === 0xFEFF) { // BOM
                 $this->moveStringCursor(1, $bytes);
             } elseif ($code === 10) { // new line
                 $this->moveStringCursor(1, $bytes);
-                $this->line++;
+                ++$this->line;
                 $this->lineStart = $this->position;
             } elseif ($code === 13) { // carriage return
                 [, $nextCode, $nextBytes] = $this->moveStringCursor(1, $bytes)->readChar();
@@ -690,7 +688,8 @@ class Lexer
                 if ($nextCode === 10) { // lf after cr
                     $this->moveStringCursor(1, $nextBytes);
                 }
-                $this->line++;
+
+                ++$this->line;
                 $this->lineStart = $this->position;
             } else {
                 break;
@@ -702,13 +701,8 @@ class Lexer
      * Reads a comment token from the source file.
      *
      * #[\u0009\u0020-\uFFFF]*
-     *
-     * @param int $line
-     * @param int $col
-     *
-     * @return Token
      */
-    private function readComment($line, $col, Token $prev)
+    private function readComment(int $line, int $col, Token $prev): Token
     {
         $start = $this->position;
         $value = '';
@@ -716,10 +710,11 @@ class Lexer
 
         do {
             [$char, $code, $bytes] = $this->moveStringCursor(1, $bytes)->readChar();
-            $value                .= $char;
-        } while ($code !== null &&
-        // SourceCharacter but not LineTerminator
-        ($code > 0x001F || $code === 0x0009)
+            $value .= $char;
+        } while (
+            $code !== null
+            // SourceCharacter but not LineTerminator
+            && ($code > 0x001F || $code === 0x0009)
         );
 
         return new Token(
@@ -736,20 +731,17 @@ class Lexer
     /**
      * Reads next UTF8Character from the byte stream, starting from $byteStreamPosition.
      *
-     * @param bool $advance
-     * @param int  $byteStreamPosition
-     *
-     * @return (string|int)[]
+     * @return array{string, int|null, int}
      */
-    private function readChar($advance = false, $byteStreamPosition = null)
+    private function readChar(bool $advance = false, ?int $byteStreamPosition = null): array
     {
         if ($byteStreamPosition === null) {
             $byteStreamPosition = $this->byteStreamPosition;
         }
 
-        $code           = null;
-        $utf8char       = '';
-        $bytes          = 0;
+        $code = null;
+        $utf8char = '';
+        $bytes = 0;
         $positionOffset = 0;
 
         if (isset($this->source->body[$byteStreamPosition])) {
@@ -765,12 +757,14 @@ class Lexer
                 $bytes = 4;
             }
 
-            $utf8char = '';
-            for ($pos = $byteStreamPosition; $pos < $byteStreamPosition + $bytes; $pos++) {
+            for ($pos = $byteStreamPosition; $pos < $byteStreamPosition + $bytes; ++$pos) {
                 $utf8char .= $this->source->body[$pos];
             }
+
             $positionOffset = 1;
-            $code           = $bytes === 1 ? $ord : Utils::ord($utf8char);
+            $code = $bytes === 1
+                ? $ord
+                : Utils::ord($utf8char);
         }
 
         if ($advance) {
@@ -781,44 +775,32 @@ class Lexer
     }
 
     /**
-     * Reads next $numberOfChars UTF8 characters from the byte stream, starting from $byteStreamPosition.
+     * Reads next $numberOfChars UTF8 characters from the byte stream.
      *
-     * @param int  $charCount
-     * @param bool $advance
-     * @param null $byteStreamPosition
-     *
-     * @return (string|int)[]
+     * @return array{string, int}
      */
-    private function readChars($charCount, $advance = false, $byteStreamPosition = null)
+    private function readChars(int $charCount): array
     {
-        $result     = '';
+        $result = '';
         $totalBytes = 0;
-        $byteOffset = $byteStreamPosition ?? $this->byteStreamPosition;
+        $byteOffset = $this->byteStreamPosition;
 
-        for ($i = 0; $i < $charCount; $i++) {
+        for ($i = 0; $i < $charCount; ++$i) {
             [$char, $code, $bytes] = $this->readChar(false, $byteOffset);
-            $totalBytes           += $bytes;
-            $byteOffset           += $bytes;
-            $result               .= $char;
+            $totalBytes += $bytes;
+            $byteOffset += $bytes;
+            $result .= $char;
         }
-        if ($advance) {
-            $this->moveStringCursor($charCount, $totalBytes);
-        }
+
+        $this->moveStringCursor($charCount, $totalBytes);
 
         return [$result, $totalBytes];
     }
 
-    /**
-     * Moves internal string cursor position
-     *
-     * @param int $positionOffset
-     * @param int $byteStreamOffset
-     *
-     * @return self
-     */
-    private function moveStringCursor($positionOffset, $byteStreamOffset)
+    /** Moves internal string cursor position. */
+    private function moveStringCursor(int $positionOffset, int $byteStreamOffset): self
     {
-        $this->position           += $positionOffset;
+        $this->position += $positionOffset;
         $this->byteStreamPosition += $byteStreamOffset;
 
         return $this;

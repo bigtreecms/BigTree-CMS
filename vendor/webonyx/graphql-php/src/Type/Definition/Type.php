@@ -1,355 +1,350 @@
-<?php
-
-declare(strict_types=1);
+<?php declare(strict_types=1);
 
 namespace GraphQL\Type\Definition;
 
 use GraphQL\Error\InvariantViolation;
-use GraphQL\Language\AST\TypeDefinitionNode;
-use GraphQL\Language\AST\TypeExtensionNode;
 use GraphQL\Type\Introspection;
+use GraphQL\Type\SchemaConfig;
 use GraphQL\Utils\Utils;
-use JsonSerializable;
-use ReflectionClass;
-use ReturnTypeWillChange;
-use function array_keys;
-use function array_merge;
-use function assert;
-use function implode;
-use function in_array;
-use function preg_replace;
-use function trigger_error;
-use const E_USER_DEPRECATED;
 
 /**
- * Registry of standard GraphQL types
- * and a base class for all other types.
+ * Registry of built-in GraphQL types and base class for all other types.
  */
-abstract class Type implements JsonSerializable
+abstract class Type implements \JsonSerializable
 {
-    public const STRING  = 'String';
-    public const INT     = 'Int';
+    public const INT = 'Int';
+    public const FLOAT = 'Float';
+    public const STRING = 'String';
     public const BOOLEAN = 'Boolean';
-    public const FLOAT   = 'Float';
-    public const ID      = 'ID';
+    public const ID = 'ID';
 
-    /** @var array<string, ScalarType> */
-    protected static $standardTypes;
-
-    /** @var Type[] */
-    private static $builtInTypes;
-
-    /** @var string */
-    public $name;
-
-    /** @var string|null */
-    public $description;
-
-    /** @var TypeDefinitionNode|null */
-    public $astNode;
-
-    /** @var mixed[] */
-    public $config;
-
-    /** @var TypeExtensionNode[] */
-    public $extensionASTNodes;
+    /** @var list<string> */
+    public const BUILT_IN_SCALAR_NAMES = [
+        self::INT,
+        self::FLOAT,
+        self::STRING,
+        self::BOOLEAN,
+        self::ID,
+    ];
 
     /**
-     * @api
+     * @deprecated use {@see Type::BUILT_IN_SCALAR_NAMES}
+     *
+     * @var list<string>
      */
-    public static function id() : ScalarType
-    {
-        if (! isset(static::$standardTypes[self::ID])) {
-            static::$standardTypes[self::ID] = new IDType();
-        }
-
-        return static::$standardTypes[self::ID];
-    }
+    public const STANDARD_TYPE_NAMES = self::BUILT_IN_SCALAR_NAMES;
 
     /**
-     * @api
+     * Names of all built-in types: built-in scalars and introspection types.
+     *
+     * @see Type::BUILT_IN_SCALAR_NAMES for just the built-in scalar names.
+     *
+     * @var list<string>
      */
-    public static function string() : ScalarType
-    {
-        if (! isset(static::$standardTypes[self::STRING])) {
-            static::$standardTypes[self::STRING] = new StringType();
-        }
+    public const BUILT_IN_TYPE_NAMES = [
+        ...self::BUILT_IN_SCALAR_NAMES,
+        ...Introspection::TYPE_NAMES,
+    ];
 
-        return static::$standardTypes[self::STRING];
-    }
+    /** @var array<string, ScalarType>|null */
+    protected static ?array $builtInScalars;
 
-    /**
-     * @api
-     */
-    public static function boolean() : ScalarType
-    {
-        if (! isset(static::$standardTypes[self::BOOLEAN])) {
-            static::$standardTypes[self::BOOLEAN] = new BooleanType();
-        }
-
-        return static::$standardTypes[self::BOOLEAN];
-    }
+    /** @var array<string, Type&NamedType>|null */
+    protected static ?array $builtInTypes;
 
     /**
-     * @api
-     */
-    public static function int() : ScalarType
-    {
-        if (! isset(static::$standardTypes[self::INT])) {
-            static::$standardTypes[self::INT] = new IntType();
-        }
-
-        return static::$standardTypes[self::INT];
-    }
-
-    /**
-     * @api
-     */
-    public static function float() : ScalarType
-    {
-        if (! isset(static::$standardTypes[self::FLOAT])) {
-            static::$standardTypes[self::FLOAT] = new FloatType();
-        }
-
-        return static::$standardTypes[self::FLOAT];
-    }
-
-    /**
-     * @api
-     */
-    public static function listOf(Type $wrappedType) : ListOfType
-    {
-        return new ListOfType($wrappedType);
-    }
-
-    /**
-     * @param callable|NullableType $wrappedType
+     * Returns the built-in Int scalar type.
      *
      * @api
      */
-    public static function nonNull($wrappedType) : NonNull
+    public static function int(): ScalarType
     {
-        return new NonNull($wrappedType);
+        return static::$builtInScalars[self::INT] ??= new IntType(); // @phpstan-ignore missingType.checkedException (static configuration is known to be correct)
     }
 
     /**
-     * Checks if the type is a builtin type
-     */
-    public static function isBuiltInType(Type $type) : bool
-    {
-        return in_array($type->name, array_keys(self::getAllBuiltInTypes()), true);
-    }
-
-    /**
-     * Returns all builtin in types including base scalar and
-     * introspection types
+     * Returns the built-in Float scalar type.
      *
-     * @return Type[]
+     * @api
      */
-    public static function getAllBuiltInTypes()
+    public static function float(): ScalarType
     {
-        if (self::$builtInTypes === null) {
-            self::$builtInTypes = array_merge(
-                Introspection::getTypes(),
-                self::getStandardTypes()
-            );
+        return static::$builtInScalars[self::FLOAT] ??= new FloatType(); // @phpstan-ignore missingType.checkedException (static configuration is known to be correct)
+    }
+
+    /**
+     * Returns the built-in String scalar type.
+     *
+     * @api
+     */
+    public static function string(): ScalarType
+    {
+        return static::$builtInScalars[self::STRING] ??= new StringType(); // @phpstan-ignore missingType.checkedException (static configuration is known to be correct)
+    }
+
+    /**
+     * Returns the built-in Boolean scalar type.
+     *
+     * @api
+     */
+    public static function boolean(): ScalarType
+    {
+        return static::$builtInScalars[self::BOOLEAN] ??= new BooleanType(); // @phpstan-ignore missingType.checkedException (static configuration is known to be correct)
+    }
+
+    /**
+     * Returns the built-in ID scalar type.
+     *
+     * @api
+     */
+    public static function id(): ScalarType
+    {
+        return static::$builtInScalars[self::ID] ??= new IDType(); // @phpstan-ignore missingType.checkedException (static configuration is known to be correct)
+    }
+
+    /**
+     * Wraps the given type in a list type.
+     *
+     * @template T of Type
+     *
+     * @param T|callable():T $type
+     *
+     * @return ListOfType<T>
+     *
+     * @api
+     */
+    public static function listOf($type): ListOfType
+    {
+        return new ListOfType($type);
+    }
+
+    /**
+     * Wraps the given type in a non-null type.
+     *
+     * @param NonNull|(NullableType&Type)|callable():(NullableType&Type) $type
+     *
+     * @api
+     */
+    public static function nonNull($type): NonNull
+    {
+        if ($type instanceof NonNull) {
+            return $type;
         }
 
-        return self::$builtInTypes;
+        return new NonNull($type);
     }
 
     /**
-     * Returns all builtin scalar types
+     * Returns all built-in types: built-in scalars and introspection types.
      *
-     * @return ScalarType[]
+     * @api
+     *
+     * @return array<string, Type&NamedType>
      */
-    public static function getStandardTypes()
+    public static function builtInTypes(): array
+    {
+        return self::$builtInTypes ??= array_merge(
+            Introspection::getTypes(),
+            self::builtInScalars()
+        );
+    }
+
+    /**
+     * Returns all built-in scalar types.
+     *
+     * @api
+     *
+     * @return array<string, ScalarType>
+     */
+    public static function builtInScalars(): array
     {
         return [
-            self::ID => static::id(),
-            self::STRING => static::string(),
-            self::FLOAT => static::float(),
             self::INT => static::int(),
+            self::FLOAT => static::float(),
+            self::STRING => static::string(),
             self::BOOLEAN => static::boolean(),
+            self::ID => static::id(),
         ];
     }
 
     /**
-     * @deprecated Use method getStandardTypes() instead
+     * Returns all built-in scalar types.
      *
-     * @return Type[]
+     * @deprecated use {@see Type::builtInScalars()}
      *
-     * @codeCoverageIgnore
+     * @return array<string, ScalarType>
      */
-    public static function getInternalTypes()
+    public static function getStandardTypes(): array
     {
-        trigger_error(__METHOD__ . ' is deprecated. Use Type::getStandardTypes() instead', E_USER_DEPRECATED);
-
-        return self::getStandardTypes();
+        return self::builtInScalars();
     }
 
     /**
-     * @param array<string, ScalarType> $types
+     * Allows partially or completely overriding the standard types globally.
+     *
+     * @deprecated prefer per-schema scalar overrides via {@see SchemaConfig::$types} or {@see SchemaConfig::$typeLoader}
+     *
+     * @param array<ScalarType> $types
+     *
+     * @throws InvariantViolation
      */
-    public static function overrideStandardTypes(array $types)
+    public static function overrideStandardTypes(array $types): void
     {
-        $standardTypes = self::getStandardTypes();
+        // Reset caches that might contain instances of built-in scalars
+        static::$builtInTypes = null;
+        Introspection::resetCachedInstances();
+        Directive::resetCachedInstances();
+
         foreach ($types as $type) {
-            Utils::invariant(
-                $type instanceof Type,
-                'Expecting instance of %s, got %s',
-                self::class,
-                Utils::printSafe($type)
-            );
-            Utils::invariant(
-                isset($type->name, $standardTypes[$type->name]),
-                'Expecting one of the following names for a standard type: %s, got %s',
-                implode(', ', array_keys($standardTypes)),
-                Utils::printSafe($type->name ?? null)
-            );
-            static::$standardTypes[$type->name] = $type;
+            // @phpstan-ignore-next-line generic type is not enforced by PHP
+            if (! $type instanceof ScalarType) {
+                $typeClass = ScalarType::class;
+                $notType = Utils::printSafe($type);
+                throw new InvariantViolation("Expecting instance of {$typeClass}, got {$notType}");
+            }
+
+            if (! self::isBuiltInScalarName($type->name)) {
+                $standardTypeNames = implode(', ', self::BUILT_IN_SCALAR_NAMES);
+                $notStandardTypeName = Utils::printSafe($type->name);
+                throw new InvariantViolation("Expecting one of the following names for a standard type: {$standardTypeNames}; got {$notStandardTypeName}");
+            }
+
+            static::$builtInScalars[$type->name] = $type;
         }
     }
 
     /**
-     * @param Type $type
+     * Determines if the given type is a built-in scalar (Int, Float, String, Boolean, ID).
+     *
+     * Does not unwrap NonNull/List wrappers — checks the type instance directly.
+     * ScalarType is a NamedType, so {@see Type::getNamedType()} is unnecessary.
+     *
+     * @param mixed $type
+     *
+     * @phpstan-assert-if-true ScalarType $type
      *
      * @api
      */
-    public static function isInputType($type) : bool
+    public static function isBuiltInScalar($type): bool
+    {
+        return $type instanceof ScalarType
+            && self::isBuiltInScalarName($type->name);
+    }
+
+    /** Checks if the given name is one of the built-in scalar type names (ID, String, Int, Float, Boolean). */
+    public static function isBuiltInScalarName(string $name): bool
+    {
+        return in_array($name, self::BUILT_IN_SCALAR_NAMES, true);
+    }
+
+    /**
+     * Determines if the given type is an input type.
+     *
+     * @param mixed $type
+     *
+     * @api
+     */
+    public static function isInputType($type): bool
     {
         return self::getNamedType($type) instanceof InputType;
     }
 
     /**
-     * @param Type $type
+     * Returns the underlying named type of the given type.
+     *
+     * @return (Type&NamedType)|null
+     *
+     * @phpstan-return ($type is null ? null : Type&NamedType)
      *
      * @api
      */
-    public static function getNamedType($type) : ?Type
+    public static function getNamedType(?Type $type): ?Type
     {
-        if ($type === null) {
-            return null;
+        if ($type instanceof WrappingType) {
+            return $type->getInnermostType();
         }
-        while ($type instanceof WrappingType) {
-            $type = $type->getWrappedType();
-        }
+
+        assert($type === null || $type instanceof NamedType, 'only other option');
 
         return $type;
     }
 
     /**
-     * @param Type $type
+     * Determines if the given type is an output type.
+     *
+     * @param mixed $type
      *
      * @api
      */
-    public static function isOutputType($type) : bool
+    public static function isOutputType($type): bool
     {
         return self::getNamedType($type) instanceof OutputType;
     }
 
     /**
-     * @param Type $type
+     * Determines if the given type is a leaf type.
+     *
+     * @param mixed $type
      *
      * @api
      */
-    public static function isLeafType($type) : bool
+    public static function isLeafType($type): bool
     {
         return $type instanceof LeafType;
     }
 
     /**
-     * @param Type $type
+     * Determines if the given type is a composite type.
+     *
+     * @param mixed $type
      *
      * @api
      */
-    public static function isCompositeType($type) : bool
+    public static function isCompositeType($type): bool
     {
         return $type instanceof CompositeType;
     }
 
     /**
-     * @param Type $type
+     * Determines if the given type is an abstract type.
+     *
+     * @param mixed $type
      *
      * @api
      */
-    public static function isAbstractType($type) : bool
+    public static function isAbstractType($type): bool
     {
         return $type instanceof AbstractType;
     }
 
     /**
-     * @param mixed $type
+     * Unwraps a potentially non-null type to return the underlying nullable type.
+     *
+     * @return Type&NullableType
+     *
+     * @api
      */
-    public static function assertType($type) : Type
+    public static function getNullableType(Type $type): Type
     {
-        assert($type instanceof Type, new InvariantViolation('Expected ' . Utils::printSafe($type) . ' to be a GraphQL type.'));
+        if ($type instanceof NonNull) {
+            return $type->getWrappedType();
+        }
+
+        assert($type instanceof NullableType, 'only other option');
 
         return $type;
     }
 
-    /**
-     * @api
-     */
-    public static function getNullableType(Type $type) : Type
-    {
-        return $type instanceof NonNull
-            ? $type->getWrappedType()
-            : $type;
-    }
+    abstract public function toString(): string;
 
-    /**
-     * @throws InvariantViolation
-     */
-    public function assertValid()
-    {
-        Utils::assertValidName($this->name);
-    }
-
-    /**
-     * @return string
-     */
-    #[ReturnTypeWillChange]
-    public function jsonSerialize()
+    public function __toString(): string
     {
         return $this->toString();
     }
 
-    /**
-     * @return string
-     */
-    public function toString()
-    {
-        return $this->name;
-    }
-
-    /**
-     * @return string
-     */
-    public function __toString()
+    #[\ReturnTypeWillChange]
+    public function jsonSerialize(): string
     {
         return $this->toString();
-    }
-
-    /**
-     * @return string|null
-     */
-    protected function tryInferName()
-    {
-        if ($this->name) {
-            return $this->name;
-        }
-
-        // If class is extended - infer name from className
-        // QueryType -> Type
-        // SomeOtherType -> SomeOther
-        $tmp  = new ReflectionClass($this);
-        $name = $tmp->getShortName();
-
-        if ($tmp->getNamespaceName() !== __NAMESPACE__) {
-            return preg_replace('~Type$~', '', $name);
-        }
-
-        return null;
     }
 }

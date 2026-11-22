@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "spa",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": ["-c", "cd spa && export PATH=\"$HOME/.nvm/versions/node/v20.17.0/bin:$PATH\" && exec npm run dev"],
+      "port": 5173
+    }
+  ]
+}

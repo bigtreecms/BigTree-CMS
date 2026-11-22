@@ -13,16 +13,12 @@
 	// Courtesy of NoMan2000 https://github.com/webonyx/graphql-php/issues/129
 	class JSON extends ScalarType
 	{
-		public $name = 'JSON';
-		public $description = 'Used for dynamic response data not specifically specifed in query payload.';
-		
 		public function __construct(?string $name = null)
 		{
-			if ($name) {
-				$this->name = $name;
-			}
-			
-			parent::__construct();
+			parent::__construct([
+				'name' => $name ?: 'JSON',
+				'description' => 'Used for dynamic response data not specifically specifed in query payload.',
+			]);
 		}
 		
 		public function parseValue($value)

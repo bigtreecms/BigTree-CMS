@@ -48,40 +48,17 @@ use stdClass;
  */
 class RestServerStreamingCall implements ServerStreamingCallInterface
 {
-    /**
-     * @var callable
-     */
+    /** @var callable */
     private $httpHandler;
 
-    /**
-     * @var RequestInterface
-     */
-    private $originalRequest;
+    /** @var array<mixed> */
+    private array $decoderOptions;
 
-    /**
-     * @var ?JsonStreamDecoder
-     */
-    private $decoder;
-
-    /**
-     * @var string
-     */
-    private $decodeType;
-
-    /**
-     * @var array<mixed>
-     */
-    private $decoderOptions;
-
-    /**
-     * @var ?ResponseInterface
-     */
-    private $response;
-
-    /**
-     * @var stdClass
-     */
-    private $status;
+    private RequestInterface $originalRequest;
+    private JsonStreamDecoder $decoder;
+    private string $decodeType;
+    private ?ResponseInterface $response;
+    private stdClass $status;
 
     /**
      * @param callable $httpHandler
@@ -109,7 +86,9 @@ class RestServerStreamingCall implements ServerStreamingCallInterface
                 $callOptions
             )->wait();
         } catch (\Exception $ex) {
-            if ($ex instanceof RequestException && $ex->hasResponse()) {
+            // Guzzle 7 carries the response on RequestException, Guzzle 8 only
+            // on its ResponseException subclass, hence the method_exists() check.
+            if ($ex instanceof RequestException && method_exists($ex, 'getResponse') && $ex->getResponse()) {
                 $ex = ApiException::createFromRequestException($ex, /* isStream */ true);
             }
             throw $ex;
@@ -204,7 +183,7 @@ class RestServerStreamingCall implements ServerStreamingCallInterface
      */
     public function cancel()
     {
-        if (!is_null($this->decoder)) {
+        if (isset($this->decoder)) {
             $this->decoder->close();
         }
     }

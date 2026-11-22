@@ -1,127 +1,123 @@
-<?php
-
-declare(strict_types=1);
+<?php declare(strict_types=1);
 
 namespace GraphQL\Language;
 
-use ArrayObject;
-use Exception;
 use GraphQL\Language\AST\Node;
 use GraphQL\Language\AST\NodeKind;
 use GraphQL\Language\AST\NodeList;
 use GraphQL\Utils\TypeInfo;
-use SplFixedArray;
-use stdClass;
-use function array_pop;
-use function array_splice;
-use function count;
-use function func_get_args;
-use function is_array;
-use function is_callable;
-use function json_encode;
+use GraphQL\Utils\Utils;
 
 /**
  * Utility for efficient AST traversal and modification.
  *
  * `visit()` will walk through an AST using a depth first traversal, calling
  * the visitor's enter function at each node in the traversal, and calling the
- * leave function after visiting that node and all of it's child nodes.
+ * leave function after visiting that node and all of its child nodes.
  *
- * By returning different values from the enter and leave functions, the
- * behavior of the visitor can be altered, including skipping over a sub-tree of
- * the AST (by returning false), editing the AST by returning a value or null
- * to remove the value, or to stop the whole traversal by returning BREAK.
+ * By returning different values from the `enter` and `leave` functions, the behavior of the visitor can be altered.
+ *
+ * - no return (`void`) or return `null`: no action
+ * - `Visitor::skipNode()`: skips over the subtree at the current node of the AST
+ * - `Visitor::stop()`: stop the Visitor completely
+ * - `Visitor::removeNode()`: remove the current node
+ * - return any other value: replace this node with the returned value
  *
  * When using `visit()` to edit an AST, the original AST will not be modified, and
  * a new version of the AST with the changes applied will be returned from the
  * visit function.
  *
- *     $editedAST = Visitor::visit($ast, [
- *       'enter' => function ($node, $key, $parent, $path, $ancestors) {
- *         // return
- *         //   null: no action
- *         //   Visitor::skipNode(): skip visiting this node
- *         //   Visitor::stop(): stop visiting altogether
- *         //   Visitor::removeNode(): delete this node
- *         //   any value: replace this node with the returned value
- *       },
- *       'leave' => function ($node, $key, $parent, $path, $ancestors) {
- *         // return
- *         //   null: no action
- *         //   Visitor::stop(): stop visiting altogether
- *         //   Visitor::removeNode(): delete this node
- *         //   any value: replace this node with the returned value
- *       }
- *     ]);
+ * ```php
+ * $editedAST = Visitor::visit($ast, [
+ *     'enter' => function (Node $node, $key, $parent, array $path, array $ancestors) {
+ *         // ...
+ *     },
+ *     'leave' => function (Node $node, $key, $parent, array $path, array $ancestors) {
+ *         // ...
+ *     }
+ * ]);
+ * ```
  *
- * Alternatively to providing enter() and leave() functions, a visitor can
- * instead provide functions named the same as the [kinds of AST nodes](reference.md#graphqllanguageastnodekind),
+ * Alternatively to providing `enter` and `leave` functions, a visitor can
+ * instead provide functions named the same as the [kinds of AST nodes](class-reference.md#graphqllanguageastnodekind),
  * or enter/leave visitors at a named key, leading to four permutations of
  * visitor API:
  *
- * 1) Named visitors triggered when entering a node a specific kind.
+ * 1. Named visitors triggered when entering a node a specific kind.
  *
- *     Visitor::visit($ast, [
- *       'Kind' => function ($node) {
- *         // enter the "Kind" node
- *       }
- *     ]);
+ *    ```php
+ *    Visitor::visit($ast, [
+ *        NodeKind::OBJECT_TYPE_DEFINITION => function (ObjectTypeDefinitionNode $node) {
+ *            // enter the "ObjectTypeDefinition" node
+ *        }
+ *    ]);
+ *    ```
  *
- * 2) Named visitors that trigger upon entering and leaving a node of
+ * 2. Named visitors that trigger upon entering and leaving a node of
  *    a specific kind.
  *
- *     Visitor::visit($ast, [
- *       'Kind' => [
- *         'enter' => function ($node) {
- *           // enter the "Kind" node
- *         }
- *         'leave' => function ($node) {
- *           // leave the "Kind" node
- *         }
- *       ]
- *     ]);
+ *    ```php
+ *    Visitor::visit($ast, [
+ *        NodeKind::OBJECT_TYPE_DEFINITION => [
+ *            'enter' => function (ObjectTypeDefinitionNode $node) {
+ *                // enter the "ObjectTypeDefinition" node
+ *            },
+ *            'leave' => function (ObjectTypeDefinitionNode $node) {
+ *                // leave the "ObjectTypeDefinition" node
+ *            }
+ *        ]
+ *    ]);
+ *    ```
  *
- * 3) Generic visitors that trigger upon entering and leaving any node.
+ * 3. Generic visitors that trigger upon entering and leaving any node.
  *
- *     Visitor::visit($ast, [
- *       'enter' => function ($node) {
- *         // enter any node
- *       },
- *       'leave' => function ($node) {
- *         // leave any node
- *       }
- *     ]);
+ *    ```php
+ *    Visitor::visit($ast, [
+ *        'enter' => function (Node $node) {
+ *            // enter any node
+ *        },
+ *        'leave' => function (Node $node) {
+ *            // leave any node
+ *        }
+ *    ]);
+ *    ```
  *
- * 4) Parallel visitors for entering and leaving nodes of a specific kind.
+ * 4. Parallel visitors for entering and leaving nodes of a specific kind.
  *
- *     Visitor::visit($ast, [
- *       'enter' => [
- *         'Kind' => function($node) {
- *           // enter the "Kind" node
- *         }
- *       },
- *       'leave' => [
- *         'Kind' => function ($node) {
- *           // leave the "Kind" node
- *         }
- *       ]
- *     ]);
+ *    ```php
+ *    Visitor::visit($ast, [
+ *        'enter' => [
+ *            NodeKind::OBJECT_TYPE_DEFINITION => function (ObjectTypeDefinitionNode $node) {
+ *                // enter the "ObjectTypeDefinition" node
+ *            }
+ *        ],
+ *        'leave' => [
+ *            NodeKind::OBJECT_TYPE_DEFINITION => function (ObjectTypeDefinitionNode $node) {
+ *                // leave the "ObjectTypeDefinition" node
+ *            }
+ *        ]
+ *    ]);
+ *    ```
+ *
+ * @phpstan-type NodeVisitor callable(Node): (VisitorOperation|Node|NodeList<Node>|null|false|void)
+ * @phpstan-type VisitorArray array<string, NodeVisitor>|array<string, array<string, NodeVisitor>>
+ *
+ * @see \GraphQL\Tests\Language\VisitorTest
  */
 class Visitor
 {
-    /** @var string[][] */
-    public static $visitorKeys = [
-        NodeKind::NAME                 => [],
-        NodeKind::DOCUMENT             => ['definitions'],
+    public const VISITOR_KEYS = [
+        NodeKind::NAME => [],
+        NodeKind::DOCUMENT => ['definitions'],
         NodeKind::OPERATION_DEFINITION => ['name', 'variableDefinitions', 'directives', 'selectionSet'],
-        NodeKind::VARIABLE_DEFINITION  => ['variable', 'type', 'defaultValue', 'directives'],
-        NodeKind::VARIABLE             => ['name'],
-        NodeKind::SELECTION_SET        => ['selections'],
-        NodeKind::FIELD                => ['alias', 'name', 'arguments', 'directives', 'selectionSet'],
-        NodeKind::ARGUMENT             => ['name', 'value'],
-        NodeKind::FRAGMENT_SPREAD      => ['name', 'directives'],
-        NodeKind::INLINE_FRAGMENT      => ['typeCondition', 'directives', 'selectionSet'],
-        NodeKind::FRAGMENT_DEFINITION  => [
+        NodeKind::VARIABLE_DEFINITION => ['variable', 'type', 'defaultValue', 'directives'],
+        NodeKind::VARIABLE => ['name'],
+        NodeKind::SELECTION_SET => ['selections'],
+        NodeKind::FIELD => ['alias', 'name', 'arguments', 'directives', 'selectionSet'],
+        NodeKind::ARGUMENT => ['name', 'value'],
+        NodeKind::FRAGMENT_SPREAD => ['name', 'directives'],
+        NodeKind::INLINE_FRAGMENT => ['typeCondition', 'directives', 'selectionSet'],
+        NodeKind::FRAGMENT_DEFINITION => [
             'name',
             // Note: fragment variable definitions are experimental and may be changed
             // or removed in the future.
@@ -131,37 +127,37 @@ class Visitor
             'selectionSet',
         ],
 
-        NodeKind::INT           => [],
-        NodeKind::FLOAT         => [],
-        NodeKind::STRING        => [],
-        NodeKind::BOOLEAN       => [],
-        NodeKind::NULL          => [],
-        NodeKind::ENUM          => [],
-        NodeKind::LST           => ['values'],
-        NodeKind::OBJECT        => ['fields'],
-        NodeKind::OBJECT_FIELD  => ['name', 'value'],
-        NodeKind::DIRECTIVE     => ['name', 'arguments'],
-        NodeKind::NAMED_TYPE    => ['name'],
-        NodeKind::LIST_TYPE     => ['type'],
+        NodeKind::INT => [],
+        NodeKind::FLOAT => [],
+        NodeKind::STRING => [],
+        NodeKind::BOOLEAN => [],
+        NodeKind::NULL => [],
+        NodeKind::ENUM => [],
+        NodeKind::LST => ['values'],
+        NodeKind::OBJECT => ['fields'],
+        NodeKind::OBJECT_FIELD => ['name', 'value'],
+        NodeKind::DIRECTIVE => ['name', 'arguments'],
+        NodeKind::NAMED_TYPE => ['name'],
+        NodeKind::LIST_TYPE => ['type'],
         NodeKind::NON_NULL_TYPE => ['type'],
 
-        NodeKind::SCHEMA_DEFINITION            => ['directives', 'operationTypes'],
-        NodeKind::OPERATION_TYPE_DEFINITION    => ['type'],
-        NodeKind::SCALAR_TYPE_DEFINITION       => ['description', 'name', 'directives'],
-        NodeKind::OBJECT_TYPE_DEFINITION       => ['description', 'name', 'interfaces', 'directives', 'fields'],
-        NodeKind::FIELD_DEFINITION             => ['description', 'name', 'arguments', 'type', 'directives'],
-        NodeKind::INPUT_VALUE_DEFINITION       => ['description', 'name', 'type', 'defaultValue', 'directives'],
-        NodeKind::INTERFACE_TYPE_DEFINITION    => ['description', 'name', 'interfaces', 'directives', 'fields'],
-        NodeKind::UNION_TYPE_DEFINITION        => ['description', 'name', 'directives', 'types'],
-        NodeKind::ENUM_TYPE_DEFINITION         => ['description', 'name', 'directives', 'values'],
-        NodeKind::ENUM_VALUE_DEFINITION        => ['description', 'name', 'directives'],
+        NodeKind::SCHEMA_DEFINITION => ['description', 'directives', 'operationTypes'],
+        NodeKind::OPERATION_TYPE_DEFINITION => ['type'],
+        NodeKind::SCALAR_TYPE_DEFINITION => ['description', 'name', 'directives'],
+        NodeKind::OBJECT_TYPE_DEFINITION => ['description', 'name', 'interfaces', 'directives', 'fields'],
+        NodeKind::FIELD_DEFINITION => ['description', 'name', 'arguments', 'type', 'directives'],
+        NodeKind::INPUT_VALUE_DEFINITION => ['description', 'name', 'type', 'defaultValue', 'directives'],
+        NodeKind::INTERFACE_TYPE_DEFINITION => ['description', 'name', 'interfaces', 'directives', 'fields'],
+        NodeKind::UNION_TYPE_DEFINITION => ['description', 'name', 'directives', 'types'],
+        NodeKind::ENUM_TYPE_DEFINITION => ['description', 'name', 'directives', 'values'],
+        NodeKind::ENUM_VALUE_DEFINITION => ['description', 'name', 'directives'],
         NodeKind::INPUT_OBJECT_TYPE_DEFINITION => ['description', 'name', 'directives', 'fields'],
 
-        NodeKind::SCALAR_TYPE_EXTENSION       => ['name', 'directives'],
-        NodeKind::OBJECT_TYPE_EXTENSION       => ['name', 'interfaces', 'directives', 'fields'],
-        NodeKind::INTERFACE_TYPE_EXTENSION    => ['name', 'interfaces', 'directives', 'fields'],
-        NodeKind::UNION_TYPE_EXTENSION        => ['name', 'directives', 'types'],
-        NodeKind::ENUM_TYPE_EXTENSION         => ['name', 'directives', 'values'],
+        NodeKind::SCALAR_TYPE_EXTENSION => ['name', 'directives'],
+        NodeKind::OBJECT_TYPE_EXTENSION => ['name', 'interfaces', 'directives', 'fields'],
+        NodeKind::INTERFACE_TYPE_EXTENSION => ['name', 'interfaces', 'directives', 'fields'],
+        NodeKind::UNION_TYPE_EXTENSION => ['name', 'directives', 'types'],
+        NodeKind::ENUM_TYPE_EXTENSION => ['name', 'directives', 'values'],
         NodeKind::INPUT_OBJECT_TYPE_EXTENSION => ['name', 'directives', 'fields'],
 
         NodeKind::DIRECTIVE_DEFINITION => ['description', 'name', 'arguments', 'locations'],
@@ -170,132 +166,134 @@ class Visitor
     ];
 
     /**
-     * Visit the AST (see class description for details)
+     * Visit the AST (see class description for details).
      *
-     * @param Node|ArrayObject|stdClass $root
-     * @param callable[]                $visitor
-     * @param mixed[]|null              $keyMap
+     * @param NodeList<Node>|Node $root
+     * @param VisitorArray $visitor
+     * @param array<string, mixed>|null $keyMap
      *
-     * @return Node|mixed
+     * @throws \Exception
      *
-     * @throws Exception
+     * @return mixed
      *
      * @api
      */
-    public static function visit($root, $visitor, $keyMap = null)
+    public static function visit(object $root, array $visitor, ?array $keyMap = null)
     {
-        $visitorKeys = $keyMap ?? self::$visitorKeys;
+        $visitorKeys = $keyMap ?? self::VISITOR_KEYS;
 
-        $stack     = null;
-        $inArray   = $root instanceof NodeList || is_array($root);
-        $keys      = [$root];
-        $index     = -1;
-        $edits     = [];
-        $parent    = null;
-        $path      = [];
+        /**
+         * @var list<array{
+         *   inList: bool,
+         *   index: int,
+         *   keys: Node|NodeList|mixed,
+         *   edits: array<int, array{mixed, mixed}>,
+         * }> $stack */
+        $stack = [];
+        $inList = $root instanceof NodeList;
+        $keys = [$root];
+        $index = -1;
+        $edits = [];
+        $parent = null;
+        $path = [];
         $ancestors = [];
-        $newRoot   = $root;
-
-        $UNDEFINED = null;
 
         do {
-            $index++;
+            ++$index;
             $isLeaving = $index === count($keys);
-            $key       = null;
-            $node      = null;
-            $isEdited  = $isLeaving && count($edits) > 0;
+            $key = null;
+            $node = null;
+            $isEdited = $isLeaving && $edits !== [];
 
             if ($isLeaving) {
-                $key    = ! $ancestors ? $UNDEFINED : $path[count($path) - 1];
-                $node   = $parent;
+                $key = $ancestors === []
+                    ? null
+                    : $path[count($path) - 1];
+                $node = $parent;
                 $parent = array_pop($ancestors);
-
                 if ($isEdited) {
-                    if ($inArray) {
-                        // $node = $node; // arrays are value types in PHP
-                        if ($node instanceof NodeList) {
-                            $node = clone $node;
-                        }
-                    } else {
-                        $node = clone $node;
+                    if ($node instanceof Node || $node instanceof NodeList) {
+                        $node = $node->cloneDeep();
                     }
-                    $editOffset = 0;
-                    for ($ii = 0; $ii < count($edits); $ii++) {
-                        $editKey   = $edits[$ii][0];
-                        $editValue = $edits[$ii][1];
 
-                        if ($inArray) {
+                    $editOffset = 0;
+                    foreach ($edits as [$editKey, $editValue]) {
+                        if ($inList) {
                             $editKey -= $editOffset;
                         }
-                        if ($inArray && $editValue === null) {
+
+                        if ($inList && $editValue === null) {
+                            assert($node instanceof NodeList, 'Follows from $inList');
                             $node->splice($editKey, 1);
-                            $editOffset++;
-                        } else {
-                            if ($node instanceof NodeList || is_array($node)) {
+                            ++$editOffset;
+                        } elseif ($node instanceof NodeList) {
+                            if ($editValue instanceof NodeList) {
+                                $node->splice($editKey, 1, $editValue);
+                                $editOffset -= count($editValue) - 1;
+                            } elseif ($editValue instanceof Node) {
                                 $node[$editKey] = $editValue;
                             } else {
-                                $node->{$editKey} = $editValue;
+                                $notNodeOrNodeList = Utils::printSafe($editValue);
+                                throw new \Exception("Can only add Node or NodeList to NodeList, got: {$notNodeOrNodeList}.");
                             }
+                        } else {
+                            $node->{$editKey} = $editValue;
                         }
                     }
                 }
-                $index   = $stack['index'];
-                $keys    = $stack['keys'];
-                $edits   = $stack['edits'];
-                $inArray = $stack['inArray'];
-                $stack   = $stack['prev'];
+                // @phpstan-ignore-next-line the stack is guaranteed to be non-empty at this point
+                [
+                    'index' => $index,
+                    'keys' => $keys,
+                    'edits' => $edits,
+                    'inList' => $inList,
+                ] = array_pop($stack);
+            } elseif ($parent === null) {
+                $node = $root;
             } else {
-                $key  = $parent !== null
-                    ? ($inArray
-                        ? $index
-                        : $keys[$index]
-                    )
-                    : $UNDEFINED;
-                $node = $parent !== null
-                    ? ($parent instanceof NodeList || is_array($parent)
-                        ? $parent[$key]
-                        : $parent->{$key}
-                    )
-                    : $newRoot;
-                if ($node === null || $node === $UNDEFINED) {
+                $key = $inList
+                    ? $index
+                    : $keys[$index];
+                $node = $parent instanceof NodeList
+                    ? $parent[$key]
+                    : $parent->{$key};
+                if ($node === null) {
                     continue;
                 }
-                if ($parent !== null) {
-                    $path[] = $key;
-                }
+                $path[] = $key;
             }
 
             $result = null;
-            if (! $node instanceof NodeList && ! is_array($node)) {
-                if (! ($node instanceof Node)) {
-                    throw new Exception('Invalid AST Node: ' . json_encode($node));
+            if (! $node instanceof NodeList) {
+                if (! $node instanceof Node) {
+                    $notNode = Utils::printSafe($node);
+                    throw new \Exception("Invalid AST Node: {$notNode}.");
                 }
 
-                $visitFn = self::getVisitFn($visitor, $node->kind, $isLeaving);
+                $visitFn = self::extractVisitFn($visitor, $node->kind, $isLeaving);
 
                 if ($visitFn !== null) {
-                    $result    = $visitFn($node, $key, $parent, $path, $ancestors);
-                    $editValue = null;
+                    $result = $visitFn($node, $key, $parent, $path, $ancestors);
 
                     if ($result !== null) {
-                        if ($result instanceof VisitorOperation) {
-                            if ($result->doBreak) {
-                                break;
-                            }
-                            if (! $isLeaving && $result->doContinue) {
-                                array_pop($path);
-                                continue;
-                            }
-                            if ($result->removeNode) {
-                                $editValue = null;
-                            }
-                        } else {
-                            $editValue = $result;
+                        if ($result instanceof VisitorStop) {
+                            break;
                         }
+
+                        if ($result instanceof VisitorSkipNode) {
+                            if (! $isLeaving) {
+                                array_pop($path);
+                            }
+                            continue;
+                        }
+
+                        $editValue = $result instanceof VisitorRemoveNode
+                            ? null
+                            : $result;
 
                         $edits[] = [$key, $editValue];
                         if (! $isLeaving) {
-                            if (! ($editValue instanceof Node)) {
+                            if (! $editValue instanceof Node) {
                                 array_pop($path);
                                 continue;
                             }
@@ -313,137 +311,133 @@ class Visitor
             if ($isLeaving) {
                 array_pop($path);
             } else {
-                $stack   = [
-                    'inArray' => $inArray,
-                    'index'   => $index,
-                    'keys'    => $keys,
-                    'edits'   => $edits,
-                    'prev'    => $stack,
+                $stack[] = [
+                    'inList' => $inList,
+                    'index' => $index,
+                    'keys' => $keys,
+                    'edits' => $edits,
                 ];
-                $inArray = $node instanceof NodeList || is_array($node);
+                $inList = $node instanceof NodeList;
 
-                $keys  = ($inArray ? $node : $visitorKeys[$node->kind]) ?? [];
+                $keys = $inList
+                    ? $node
+                    : ($visitorKeys[$node->kind] ?? []);
                 $index = -1;
                 $edits = [];
                 if ($parent !== null) {
                     $ancestors[] = $parent;
                 }
+
                 $parent = $node;
             }
-        } while ($stack);
+        } while ($stack !== []);
 
-        if (count($edits) > 0) {
-            $newRoot = $edits[0][1];
-        }
-
-        return $newRoot;
+        return $edits === []
+            ? $root
+            : $edits[0][1];
     }
 
     /**
-     * Returns marker for visitor break
-     *
-     * @return VisitorOperation
+     * Returns marker for stopping.
      *
      * @api
      */
-    public static function stop()
+    public static function stop(): VisitorStop
     {
-        $r          = new VisitorOperation();
-        $r->doBreak = true;
+        static $stop;
 
-        return $r;
+        return $stop ??= new VisitorStop();
     }
 
     /**
-     * Returns marker for skipping current node
-     *
-     * @return VisitorOperation
+     * Returns marker for skipping the subtree at the current node.
      *
      * @api
      */
-    public static function skipNode()
+    public static function skipNode(): VisitorSkipNode
     {
-        $r             = new VisitorOperation();
-        $r->doContinue = true;
+        static $skipNode;
 
-        return $r;
+        return $skipNode ??= new VisitorSkipNode();
     }
 
     /**
-     * Returns marker for removing a node
-     *
-     * @return VisitorOperation
+     * Returns marker for removing the current node.
      *
      * @api
      */
-    public static function removeNode()
+    public static function removeNode(): VisitorRemoveNode
     {
-        $r             = new VisitorOperation();
-        $r->removeNode = true;
+        static $removeNode;
 
-        return $r;
+        return $removeNode ??= new VisitorRemoveNode();
     }
 
     /**
-     * @param callable[][] $visitors
+     * Combines the given visitors to run in parallel.
      *
-     * @return array<string, callable>
+     * @phpstan-param array<int, VisitorArray> $visitors
+     *
+     * @return VisitorArray
      */
-    public static function visitInParallel($visitors)
+    public static function visitInParallel(array $visitors): array
     {
         $visitorsCount = count($visitors);
-        $skipping      = new SplFixedArray($visitorsCount);
+        $skipping = new \SplFixedArray($visitorsCount);
 
         return [
             'enter' => static function (Node $node) use ($visitors, $skipping, $visitorsCount) {
-                for ($i = 0; $i < $visitorsCount; $i++) {
+                for ($i = 0; $i < $visitorsCount; ++$i) {
                     if ($skipping[$i] !== null) {
                         continue;
                     }
 
-                    $fn = self::getVisitFn(
+                    $fn = self::extractVisitFn(
                         $visitors[$i],
-                        $node->kind, /* isLeaving */
+                        $node->kind,
                         false
                     );
 
-                    if (! $fn) {
+                    if ($fn === null) {
                         continue;
                     }
 
                     $result = $fn(...func_get_args());
 
-                    if ($result instanceof VisitorOperation) {
-                        if ($result->doContinue) {
-                            $skipping[$i] = $node;
-                        } elseif ($result->doBreak) {
-                            $skipping[$i] = $result;
-                        } elseif ($result->removeNode) {
-                            return $result;
-                        }
-                    } elseif ($result !== null) {
+                    if ($result === null) {
+                        continue;
+                    }
+                    if ($result instanceof VisitorSkipNode) {
+                        $skipping[$i] = $node;
+                    } elseif ($result instanceof VisitorStop) {
+                        $skipping[$i] = $result;
+                    } else {
                         return $result;
                     }
                 }
+
+                return null;
             },
             'leave' => static function (Node $node) use ($visitors, $skipping, $visitorsCount) {
-                for ($i = 0; $i < $visitorsCount; $i++) {
+                for ($i = 0; $i < $visitorsCount; ++$i) {
                     if ($skipping[$i] === null) {
-                        $fn = self::getVisitFn(
+                        $fn = self::extractVisitFn(
                             $visitors[$i],
-                            $node->kind, /* isLeaving */
+                            $node->kind,
                             true
                         );
 
-                        if (isset($fn)) {
+                        if ($fn !== null) {
                             $result = $fn(...func_get_args());
-                            if ($result instanceof VisitorOperation) {
-                                if ($result->doBreak) {
-                                    $skipping[$i] = $result;
-                                } elseif ($result->removeNode) {
-                                    return $result;
-                                }
-                            } elseif ($result !== null) {
+
+                            if ($result === null) {
+                                continue;
+                            }
+                            if ($result instanceof VisitorStop) {
+                                $skipping[$i] = $result;
+                            } elseif ($result instanceof VisitorRemoveNode) {
+                                return $result;
+                            } else {
                                 return $result;
                             }
                         }
@@ -451,37 +445,44 @@ class Visitor
                         $skipping[$i] = null;
                     }
                 }
+
+                return null;
             },
         ];
     }
 
     /**
-     * Creates a new visitor instance which maintains a provided TypeInfo instance
-     * along with visiting visitor.
+     * Creates a new visitor that updates TypeInfo and delegates to the given visitor.
+     *
+     * @phpstan-param VisitorArray $visitor
+     *
+     * @phpstan-return VisitorArray
      */
-    public static function visitWithTypeInfo(TypeInfo $typeInfo, $visitor)
+    public static function visitWithTypeInfo(TypeInfo $typeInfo, array $visitor): array
     {
         return [
             'enter' => static function (Node $node) use ($typeInfo, $visitor) {
                 $typeInfo->enter($node);
-                $fn = self::getVisitFn($visitor, $node->kind, false);
+                $fn = self::extractVisitFn($visitor, $node->kind, false);
 
-                if (isset($fn)) {
-                    $result = $fn(...func_get_args());
-                    if ($result !== null) {
-                        $typeInfo->leave($node);
-                        if ($result instanceof Node) {
-                            $typeInfo->enter($result);
-                        }
-                    }
-
-                    return $result;
+                if ($fn === null) {
+                    return null;
                 }
 
-                return null;
+                $result = $fn(...func_get_args());
+                if ($result === null) {
+                    return null;
+                }
+
+                $typeInfo->leave($node);
+                if ($result instanceof Node) {
+                    $typeInfo->enter($result);
+                }
+
+                return $result;
             },
             'leave' => static function (Node $node) use ($typeInfo, $visitor) {
-                $fn     = self::getVisitFn($visitor, $node->kind, true);
+                $fn = self::extractVisitFn($visitor, $node->kind, true);
                 $result = $fn !== null
                     ? $fn(...func_get_args())
                     : null;
@@ -494,45 +495,40 @@ class Visitor
     }
 
     /**
-     * @param callable[]|null $visitor
-     * @param string          $kind
-     * @param bool            $isLeaving
+     * @phpstan-param VisitorArray $visitor
+     *
+     * @return (callable(Node $node, string|int|null $key, Node|NodeList<Node>|null $parent, array<int, int|string> $path, array<int, Node|NodeList<Node>> $ancestors): (VisitorOperation|Node|null))|(callable(Node): (VisitorOperation|Node|NodeList<Node>|void|false|null))|null
      */
-    public static function getVisitFn($visitor, $kind, $isLeaving) : ?callable
+    protected static function extractVisitFn(array $visitor, string $kind, bool $isLeaving): ?callable
     {
-        if ($visitor === null) {
+        $kindVisitor = $visitor[$kind] ?? null;
+
+        if ($kindVisitor !== null) {
+            if (is_array($kindVisitor)) {
+                // @phpstan-ignore return.type (array values are always callable in valid visitor arrays)
+                return $isLeaving
+                    ? $kindVisitor['leave'] ?? null
+                    : $kindVisitor['enter'] ?? null;
+            }
+
+            return $isLeaving
+                ? null
+                : $kindVisitor;
+        }
+
+        $specificVisitor = $isLeaving
+            ? $visitor['leave'] ?? null
+            : $visitor['enter'] ?? null;
+
+        if ($specificVisitor === null) {
             return null;
         }
 
-        $kindVisitor = $visitor[$kind] ?? null;
-
-        if (is_array($kindVisitor)) {
-            if ($isLeaving) {
-                $kindSpecificVisitor = $kindVisitor['leave'] ?? null;
-            } else {
-                $kindSpecificVisitor = $kindVisitor['enter'] ?? null;
-            }
-
-            return $kindSpecificVisitor;
-        }
-
-        if ($kindVisitor !== null && ! $isLeaving) {
-            return $kindVisitor;
-        }
-
-        $visitor += ['leave' => null, 'enter' => null];
-
-        $specificVisitor = $isLeaving ? $visitor['leave'] : $visitor['enter'];
-
-        if (isset($specificVisitor)) {
-            if (! is_array($specificVisitor)) {
-                // { enter() {}, leave() {} }
-                return $specificVisitor;
-            }
-
+        if (is_array($specificVisitor)) {
+            // @phpstan-ignore return.type (array values are always callable in valid visitor arrays)
             return $specificVisitor[$kind] ?? null;
         }
 
-        return null;
+        return $specificVisitor;
     }
 }

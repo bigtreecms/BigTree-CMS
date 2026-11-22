@@ -8,6 +8,9 @@
 	use GraphQL\Type\Schema;
 	use GraphQL\Type\Definition\ObjectType;
 	use GraphQL\Type\Definition\Type;
+	use GraphQL\Validator\DocumentValidator;
+	use GraphQL\Validator\Rules\QueryComplexity;
+	use GraphQL\Validator\Rules\QueryDepth;
 
 	header("Content-Type: application/json");
 	
@@ -44,7 +47,24 @@
 
 	$output = null;
 	$schema = new Schema(['query' => $queryType]);
-	$rawInput = file_get_contents('php://input');
+
+	// The API is public, so cap the work a single request can cause. Each limit can be overridden in custom/settings.php.
+	$max_request_size = intval($bigtree["config"]["graphql_max_request_size"] ?? 16384);
+	$max_depth = intval($bigtree["config"]["graphql_max_depth"] ?? 15);
+	$max_complexity = intval($bigtree["config"]["graphql_max_complexity"] ?? 500);
+
+	$rawInput = file_get_contents('php://input', false, null, 0, $max_request_size + 1);
+
+	if ($rawInput !== false && strlen($rawInput) > $max_request_size) {
+		http_response_code(413);
+		die(json_encode(['errors' => [['message' => "Request exceeds the maximum size of $max_request_size bytes."]]]));
+	}
+
+	$validation_rules = array_merge(DocumentValidator::allRules(), [
+		new QueryDepth($max_depth),
+		new QueryComplexity($max_complexity),
+	]);
+
 	$input = json_decode($rawInput, true);
 	$query = $input['query'] ?? "";
 	$variableValues = $input['variables'] ?? null;
@@ -67,10 +87,11 @@
 	try {
 		header("BigTree-Cache-Hit: miss");
 
-		$result = GraphQL::executeQuery($schema, $query, null, null, $variableValues);
+		$result = GraphQL::executeQuery($schema, $query, null, null, $variableValues, null, null, $validation_rules);
 		$output = $result->toArray();
-		
-		if (empty($bigtree["config"]["debug"])) {
+
+		// Don't cache failed queries so junk requests can't fill the cache
+		if (empty($bigtree["config"]["debug"]) && empty($output["errors"])) {
 			$cache->set($hash, $output);
 		}
 	} catch (Exception $e) {

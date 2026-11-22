@@ -1,8 +1,10 @@
 <?php
-	use Google\Analytics\Data\V1beta\BetaAnalyticsDataClient;
+	use Google\Analytics\Data\V1beta\Client\BetaAnalyticsDataClient;
 	use Google\Analytics\Data\V1beta\DateRange;
 	use Google\Analytics\Data\V1beta\Dimension;
 	use Google\Analytics\Data\V1beta\Metric;
+	use Google\Analytics\Data\V1beta\RunReportRequest;
+	use Google\Analytics\Data\V1beta\RunReportResponse;
 	
 	/*
 		Class: BigTreeGoogleAnalytics4
@@ -33,6 +35,22 @@
 			}
 			
 			return $this->Client;
+		}
+		
+		/*
+			Function: runReport
+				Runs a report against the configured property. Throws on API / credential errors.
+		*/
+		
+		private function runReport(array $metric_names, array $dimension_names = [], $start_date = "30daysAgo", $end_date = "today"): RunReportResponse {
+			$request = new RunReportRequest([
+				"property" => "properties/".($this->Settings["property_id"] ?? ""),
+				"date_ranges" => [new DateRange(["start_date" => $start_date, "end_date" => $end_date])],
+				"dimensions" => array_map(fn($name) => new Dimension(["name" => $name]), $dimension_names),
+				"metrics" => array_map(fn($name) => new Metric(["name" => $name]), $metric_names),
+			]);
+			
+			return $this->getClient()->runReport($request);
 		}
 		
 		private function saveSettings() {
@@ -143,15 +161,8 @@
 		}
 		
 		public function testCredentials() {
-			$client = $this->getClient();
-			
 			try {
-				$response = $client->runReport([
-					"property" => "properties/".$this->Settings["property_id"],
-					"dateRanges" => [new DateRange(["start_date" => "yesterday", "end_date" => "today"])],
-					"dimensions" => [new Dimension(["name" => "date"])],
-					"metrics" => [new Metric(["name" => "activeUsers"])],
-				]);
+				$this->runReport(["activeUsers"], ["date"], "yesterday", "today");
 				
 				return true;
 			} catch (Exception $e) {
@@ -162,24 +173,14 @@
 		public function getMetric($metric, $start_date = "30daysAgo", $end_date = "today") {
 			$data = $this->getMultipleMetrics([$metric], $start_date, $end_date);
 			
-			return $data[$metric];
+			return $data[$metric] ?? null;
 		}
 		
 		public function getMultipleMetrics($metric_names, $start_date = "30daysAgo", $end_date = "today") {
-			$client = $this->getClient();
 			$data = [];
-			$metrics = [];
-			
-			foreach ($metric_names as $name) {
-				$metrics[] = new Metric(["name" => $name]);
-			}
 			
 			try {
-				$response = $client->runReport([
-					"property" => "properties/".$this->Settings["property_id"],
-					"dateRanges" => [new DateRange(["start_date" => $start_date, "end_date" => $end_date])],
-					"metrics" => $metrics,
-				]);
+				$response = $this->runReport($metric_names, [], $start_date, $end_date);
 				
 				foreach ($response->getRows() as $row) {
 					$metric_values = $row->getMetricValues();
@@ -196,16 +197,10 @@
 		}
 		
 		public function getSingleMetricForDimension($metric, $dimension, $start_date = "30daysAgo", $end_date = "today") {
-			$client = $this->getClient();
 			$data = [];
 			
 			try {
-				$response = $client->runReport([
-					"property" => "properties/".$this->Settings["property_id"],
-					"dateRanges" => [new DateRange(["start_date" => $start_date, "end_date" => $end_date])],
-					"dimensions" => [new Dimension(["name" => $dimension])],
-					"metrics" => [new Metric(["name" => $metric])],
-				]);
+				$response = $this->runReport([$metric], [$dimension], $start_date, $end_date);
 				
 				foreach ($response->getRows() as $row) {
 					$dimension_value = $row->getDimensionValues()->offsetGet(0)->getValue();
@@ -220,21 +215,10 @@
 		}
 		
 		public function getMultipleMetricsForDimension($metric_names, $dimension, $start_date = "30daysAgo", $end_date = "today") {
-			$client = $this->getClient();
 			$data = [];
-			$metrics = [];
-			
-			foreach ($metric_names as $name) {
-				$metrics[] = new Metric(["name" => $name]);
-			}
 			
 			try {
-				$response = $client->runReport([
-					"property" => "properties/".$this->Settings["property_id"],
-					"dateRanges" => [new DateRange(["start_date" => $start_date, "end_date" => $end_date])],
-					"dimensions" => [new Dimension(["name" => $dimension])],
-					"metrics" => $metrics,
-				]);
+				$response = $this->runReport($metric_names, [$dimension], $start_date, $end_date);
 				
 				foreach ($response->getRows() as $row) {
 					$dimension_value = $row->getDimensionValues()->offsetGet(0)->getValue();

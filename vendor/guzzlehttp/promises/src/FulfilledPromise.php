@@ -31,8 +31,8 @@ class FulfilledPromise implements PromiseInterface
     }
 
     public function then(
-        callable $onFulfilled = null,
-        callable $onRejected = null
+        ?callable $onFulfilled = null,
+        ?callable $onRejected = null
     ): PromiseInterface {
         // Return itself if there is no onFulfilled function.
         if (!$onFulfilled) {
@@ -43,10 +43,12 @@ class FulfilledPromise implements PromiseInterface
         $p = new Promise([$queue, 'run']);
         $value = $this->value;
         $queue->add(static function () use ($p, $value, $onFulfilled): void {
-            if (Is::pending($p)) {
-                try {
+            try {
+                if (State::isPending($p)) {
                     $p->resolve($onFulfilled($value));
-                } catch (\Throwable $e) {
+                }
+            } catch (\Throwable $e) {
+                if (State::isPending($p)) {
                     $p->reject($e);
                 }
             }

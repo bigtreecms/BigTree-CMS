@@ -1,185 +1,208 @@
-<?php
-
-declare(strict_types=1);
+<?php declare(strict_types=1);
 
 namespace GraphQL\Type\Definition;
 
-use GraphQL\Error\InvariantViolation;
 use GraphQL\Language\AST\DirectiveDefinitionNode;
 use GraphQL\Language\DirectiveLocation;
-use function array_key_exists;
-use function is_array;
 
+/**
+ * @phpstan-import-type ArgumentListConfig from Argument
+ *
+ * @phpstan-type DirectiveConfig array{
+ *   name: string,
+ *   description?: string|null,
+ *   args?: ArgumentListConfig|null,
+ *   locations: array<string>,
+ *   isRepeatable?: bool|null,
+ *   astNode?: DirectiveDefinitionNode|null
+ * }
+ */
 class Directive
 {
     public const DEFAULT_DEPRECATION_REASON = 'No longer supported';
 
-    public const INCLUDE_NAME         = 'include';
-    public const IF_ARGUMENT_NAME     = 'if';
-    public const SKIP_NAME            = 'skip';
-    public const DEPRECATED_NAME      = 'deprecated';
+    public const INCLUDE_NAME = 'include';
+    public const SKIP_NAME = 'skip';
+    public const IF_ARGUMENT_NAME = 'if';
+
+    public const DEPRECATED_NAME = 'deprecated';
     public const REASON_ARGUMENT_NAME = 'reason';
 
-    /** @var Directive[]|null */
-    public static $internalDirectives;
+    public const SPECIFIED_BY_NAME = 'specifiedBy';
+    public const URL_ARGUMENT_NAME = 'url';
 
-    // Schema Definitions
-
-    /** @var string */
-    public $name;
-
-    /** @var string|null */
-    public $description;
-
-    /** @var FieldArgument[] */
-    public $args = [];
-
-    /** @var bool */
-    public $isRepeatable;
-
-    /** @var string[] */
-    public $locations;
-
-    /** @var DirectiveDefinitionNode|null */
-    public $astNode;
-
-    /** @var mixed[] */
-    public $config;
+    public const ONE_OF_NAME = 'oneOf';
 
     /**
-     * @param mixed[] $config
+     * Lazily initialized.
+     *
+     * @var array<string, Directive>|null
+     */
+    protected static ?array $internalDirectives = null;
+
+    public string $name;
+
+    public ?string $description;
+
+    /** @var array<int, Argument> */
+    public array $args;
+
+    public bool $isRepeatable;
+
+    /** @var array<string> */
+    public array $locations;
+
+    public ?DirectiveDefinitionNode $astNode;
+
+    /**
+     * @var array<string, mixed>
+     *
+     * @phpstan-var DirectiveConfig
+     */
+    public array $config;
+
+    /**
+     * @param array<string, mixed> $config
+     *
+     * @phpstan-param DirectiveConfig $config
      */
     public function __construct(array $config)
     {
-        if (! isset($config['name'])) {
-            throw new InvariantViolation('Directive must be named.');
-        }
         $this->name = $config['name'];
-
         $this->description = $config['description'] ?? null;
-
-        if (isset($config['args'])) {
-            $args = [];
-            foreach ($config['args'] as $name => $arg) {
-                if (is_array($arg)) {
-                    $args[] = new FieldArgument($arg + ['name' => $name]);
-                } else {
-                    $args[] = $arg;
-                }
-            }
-            $this->args = $args;
-        }
-
-        if (! isset($config['locations']) || ! is_array($config['locations'])) {
-            throw new InvariantViolation('Must provide locations for directive.');
-        }
-        $this->locations = $config['locations'];
-
+        $this->args = isset($config['args'])
+            ? Argument::listFromConfig($config['args'])
+            : [];
         $this->isRepeatable = $config['isRepeatable'] ?? false;
-        $this->astNode      = $config['astNode'] ?? null;
+        $this->locations = $config['locations'];
+        $this->astNode = $config['astNode'] ?? null;
 
         $this->config = $config;
     }
 
-    /**
-     * @return Directive
-     */
-    public static function includeDirective()
+    /** @return array<string, Directive> */
+    public static function builtInDirectives(): array
     {
-        $internal = self::getInternalDirectives();
-
-        return $internal['include'];
+        return [
+            self::INCLUDE_NAME => self::includeDirective(),
+            self::SKIP_NAME => self::skipDirective(),
+            self::DEPRECATED_NAME => self::deprecatedDirective(),
+            self::SPECIFIED_BY_NAME => self::specifiedByDirective(),
+            self::ONE_OF_NAME => self::oneOfDirective(),
+        ];
     }
 
     /**
-     * @return Directive[]
+     * @deprecated use {@see Directive::builtInDirectives()}
+     *
+     * @return array<string, Directive>
      */
-    public static function getInternalDirectives() : array
+    public static function getInternalDirectives(): array
     {
-        if (self::$internalDirectives === null) {
-            self::$internalDirectives = [
-                'include'    => new self([
-                    'name'        => self::INCLUDE_NAME,
-                    'description' => 'Directs the executor to include this field or fragment only when the `if` argument is true.',
-                    'locations'   => [
-                        DirectiveLocation::FIELD,
-                        DirectiveLocation::FRAGMENT_SPREAD,
-                        DirectiveLocation::INLINE_FRAGMENT,
-                    ],
-                    'args'        => [
-                        new FieldArgument([
-                            'name'        => self::IF_ARGUMENT_NAME,
-                            'type'        => Type::nonNull(Type::boolean()),
-                            'description' => 'Included when true.',
-                        ]),
-                    ],
-                ]),
-                'skip'       => new self([
-                    'name'        => self::SKIP_NAME,
-                    'description' => 'Directs the executor to skip this field or fragment when the `if` argument is true.',
-                    'locations'   => [
-                        DirectiveLocation::FIELD,
-                        DirectiveLocation::FRAGMENT_SPREAD,
-                        DirectiveLocation::INLINE_FRAGMENT,
-                    ],
-                    'args'        => [
-                        new FieldArgument([
-                            'name'        => self::IF_ARGUMENT_NAME,
-                            'type'        => Type::nonNull(Type::boolean()),
-                            'description' => 'Skipped when true.',
-                        ]),
-                    ],
-                ]),
-                'deprecated' => new self([
-                    'name'        => self::DEPRECATED_NAME,
-                    'description' => 'Marks an element of a GraphQL schema as no longer supported.',
-                    'locations'   => [
-                        DirectiveLocation::FIELD_DEFINITION,
-                        DirectiveLocation::ENUM_VALUE,
-                    ],
-                    'args'        => [
-                        new FieldArgument([
-                            'name'         => self::REASON_ARGUMENT_NAME,
-                            'type'         => Type::string(),
-                            'description'  =>
-                            'Explains why this element was deprecated, usually also including a ' .
-                            'suggestion for how to access supported similar data. Formatted using ' .
-                            'the Markdown syntax (as specified by [CommonMark](https://commonmark.org/).',
-                            'defaultValue' => self::DEFAULT_DEPRECATION_REASON,
-                        ]),
-                    ],
-                ]),
-            ];
-        }
-
-        return self::$internalDirectives;
+        return self::builtInDirectives();
     }
 
-    /**
-     * @return Directive
-     */
-    public static function skipDirective()
+    public static function includeDirective(): Directive
     {
-        $internal = self::getInternalDirectives();
-
-        return $internal['skip'];
+        return self::$internalDirectives[self::INCLUDE_NAME] ??= new self([
+            'name' => self::INCLUDE_NAME,
+            'description' => 'Directs the executor to include this field or fragment only when the `if` argument is true.',
+            'locations' => [
+                DirectiveLocation::FIELD,
+                DirectiveLocation::FRAGMENT_SPREAD,
+                DirectiveLocation::INLINE_FRAGMENT,
+            ],
+            'args' => [
+                self::IF_ARGUMENT_NAME => [
+                    'type' => Type::nonNull(Type::boolean()),
+                    'description' => 'Included when true.',
+                ],
+            ],
+        ]);
     }
 
-    /**
-     * @return Directive
-     */
-    public static function deprecatedDirective()
+    public static function skipDirective(): Directive
     {
-        $internal = self::getInternalDirectives();
-
-        return $internal['deprecated'];
+        return self::$internalDirectives[self::SKIP_NAME] ??= new self([
+            'name' => self::SKIP_NAME,
+            'description' => 'Directs the executor to skip this field or fragment when the `if` argument is true.',
+            'locations' => [
+                DirectiveLocation::FIELD,
+                DirectiveLocation::FRAGMENT_SPREAD,
+                DirectiveLocation::INLINE_FRAGMENT,
+            ],
+            'args' => [
+                self::IF_ARGUMENT_NAME => [
+                    'type' => Type::nonNull(Type::boolean()),
+                    'description' => 'Skipped when true.',
+                ],
+            ],
+        ]);
     }
 
-    /**
-     * @return bool
-     */
-    public static function isSpecifiedDirective(Directive $directive)
+    public static function deprecatedDirective(): Directive
     {
-        return array_key_exists($directive->name, self::getInternalDirectives());
+        return self::$internalDirectives[self::DEPRECATED_NAME] ??= new self([
+            'name' => self::DEPRECATED_NAME,
+            'description' => 'Marks an element of a GraphQL schema as no longer supported.',
+            'locations' => [
+                DirectiveLocation::FIELD_DEFINITION,
+                DirectiveLocation::ENUM_VALUE,
+                DirectiveLocation::ARGUMENT_DEFINITION,
+                DirectiveLocation::INPUT_FIELD_DEFINITION,
+            ],
+            'args' => [
+                self::REASON_ARGUMENT_NAME => [
+                    'type' => Type::string(),
+                    'description' => 'Explains why this element was deprecated, usually also including a suggestion for how to access supported similar data. Formatted using the Markdown syntax, as specified by [CommonMark](https://commonmark.org/).',
+                    'defaultValue' => self::DEFAULT_DEPRECATION_REASON,
+                ],
+            ],
+        ]);
+    }
+
+    public static function oneOfDirective(): Directive
+    {
+        return self::$internalDirectives[self::ONE_OF_NAME] ??= new self([
+            'name' => self::ONE_OF_NAME,
+            'description' => 'Indicates that an Input Object is a OneOf Input Object (and thus requires exactly one of its fields be provided).',
+            'locations' => [
+                DirectiveLocation::INPUT_OBJECT,
+            ],
+            'args' => [],
+        ]);
+    }
+
+    public static function specifiedByDirective(): Directive
+    {
+        return self::$internalDirectives[self::SPECIFIED_BY_NAME] ??= new self([
+            'name' => self::SPECIFIED_BY_NAME,
+            'description' => 'Exposes a URL that specifies the behavior of this scalar.',
+            'locations' => [
+                DirectiveLocation::SCALAR,
+            ],
+            'args' => [
+                self::URL_ARGUMENT_NAME => [
+                    'type' => Type::nonNull(Type::string()),
+                    'description' => 'The URL that specifies the behavior of this scalar.',
+                ],
+            ],
+        ]);
+    }
+
+    public static function isBuiltInDirective(self $directive): bool
+    {
+        return array_key_exists($directive->name, self::builtInDirectives());
+    }
+
+    /** @deprecated use {@see Directive::isBuiltInDirective()} */
+    public static function isSpecifiedDirective(Directive $directive): bool
+    {
+        return self::isBuiltInDirective($directive);
+    }
+
+    public static function resetCachedInstances(): void
+    {
+        self::$internalDirectives = null;
     }
 }

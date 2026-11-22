@@ -1,96 +1,71 @@
-<?php
-
-declare(strict_types=1);
+<?php declare(strict_types=1);
 
 namespace GraphQL\Language\AST;
 
-use ArrayAccess;
-use Countable;
+use GraphQL\Error\InvariantViolation;
 use GraphQL\Utils\AST;
-use InvalidArgumentException;
-use IteratorAggregate;
-use ReturnTypeWillChange;
-use Traversable;
-use function array_merge;
-use function array_splice;
-use function count;
-use function is_array;
 
 /**
  * @template T of Node
- * @phpstan-implements ArrayAccess<int|string, T>
- * @phpstan-implements IteratorAggregate<T>
+ *
+ * @phpstan-implements \ArrayAccess<array-key, T>
+ * @phpstan-implements \IteratorAggregate<array-key, T>
  */
-class NodeList implements ArrayAccess, IteratorAggregate, Countable
+class NodeList implements \ArrayAccess, \IteratorAggregate, \Countable
 {
     /**
-     * @var Node[]
-     * @phpstan-var array<T>
+     * @var array<Node|array>
+     *
+     * @phpstan-var array<T|array<string, mixed>>
      */
-    private $nodes;
+    private array $nodes;
 
     /**
-     * @param Node[] $nodes
+     * @param array<Node|array> $nodes
      *
-     * @phpstan-param array<T> $nodes
-     * @phpstan-return self<T>
-     */
-    public static function create(array $nodes) : self
-    {
-        return new static($nodes);
-    }
-
-    /**
-     * @param Node[] $nodes
-     *
-     * @phpstan-param array<T> $nodes
+     * @phpstan-param array<T|array<string, mixed>> $nodes
      */
     public function __construct(array $nodes)
     {
         $this->nodes = $nodes;
     }
 
-    /**
-     * @param int|string $offset
-     */
-    public function offsetExists($offset) : bool
+    /** @param int|string $offset */
+    #[\ReturnTypeWillChange]
+    public function offsetExists($offset): bool
     {
         return isset($this->nodes[$offset]);
     }
 
     /**
-     * TODO enable strict typing by changing how the Visitor deals with NodeList.
-     * Ideally, this function should always return a Node instance.
-     * However, the Visitor currently allows mutation of the NodeList
-     * and puts arbitrary values in the NodeList, such as strings.
-     * We will have to switch to using an array or a less strict
-     * type instead so we can enable strict typing in this class.
-     *
      * @param int|string $offset
      *
      * @phpstan-return T
      */
-    #[ReturnTypeWillChange]
-    public function offsetGet($offset)// : Node
+    #[\ReturnTypeWillChange]
+    public function offsetGet($offset): Node
     {
         $item = $this->nodes[$offset];
 
-        if (is_array($item) && isset($item['kind'])) {
-            /** @phpstan-var T $node */
-            $node                 = AST::fromArray($item);
-            $this->nodes[$offset] = $node;
+        if (is_array($item)) {
+            // @phpstan-ignore-next-line not really possible to express the correctness of this in PHP
+            return $this->nodes[$offset] = AST::fromArray($item);
         }
 
-        return $this->nodes[$offset];
+        return $item;
     }
 
     /**
      * @param int|string|null $offset
-     * @param Node|mixed[]    $value
+     * @param Node|array<string, mixed> $value
      *
-     * @phpstan-param T|mixed[] $value
+     * @phpstan-param T|array<string, mixed> $value
+     *
+     * @throws \JsonException
+     * @throws InvariantViolation
      */
-    public function offsetSet($offset, $value) : void
+    #[\ReturnTypeWillChange]
+    public function offsetSet($offset, $value): void
     {
         if (is_array($value)) {
             /** @phpstan-var T $value */
@@ -107,48 +82,80 @@ class NodeList implements ArrayAccess, IteratorAggregate, Countable
         $this->nodes[$offset] = $value;
     }
 
-    /**
-     * @param int|string $offset
-     */
-    public function offsetUnset($offset) : void
+    /** @param int|string $offset */
+    #[\ReturnTypeWillChange]
+    public function offsetUnset($offset): void
     {
         unset($this->nodes[$offset]);
     }
 
-    /**
-     * @param mixed $replacement
-     *
-     * @phpstan-return NodeList<T>
-     */
-    public function splice(int $offset, int $length, $replacement = null) : NodeList
+    public function getIterator(): \Traversable
     {
-        return new NodeList(array_splice($this->nodes, $offset, $length, $replacement));
+        foreach ($this->nodes as $key => $_) {
+            yield $key => $this->offsetGet($key);
+        }
+    }
+
+    public function count(): int
+    {
+        return count($this->nodes);
     }
 
     /**
-     * @param NodeList|Node[] $list
+     * Remove a portion of the NodeList and replace it with something else.
      *
-     * @phpstan-param NodeList<T>|array<T> $list
+     * @param T|iterable<T>|null $replacement
+     *
+     * @phpstan-return NodeList<T> the NodeList with the extracted elements
+     */
+    public function splice(int $offset, int $length, $replacement = null): NodeList
+    {
+        if (is_iterable($replacement) && ! is_array($replacement)) {
+            $replacement = iterator_to_array($replacement);
+        }
+
+        return new NodeList(
+            array_splice($this->nodes, $offset, $length, $replacement)
+        );
+    }
+
+    /**
+     * @phpstan-param iterable<array-key, T> $list
+     *
      * @phpstan-return NodeList<T>
      */
-    public function merge($list) : NodeList
+    public function merge(iterable $list): NodeList
     {
-        if ($list instanceof self) {
-            $list = $list->nodes;
+        if (! is_array($list)) {
+            $list = iterator_to_array($list);
         }
 
         return new NodeList(array_merge($this->nodes, $list));
     }
 
-    public function getIterator() : Traversable
+    /** Resets the keys of the stored nodes to contiguous numeric indexes. */
+    public function reindex(): void
     {
-        foreach ($this->nodes as $key => $_) {
-            yield $this->offsetGet($key);
-        }
+        $this->nodes = array_values($this->nodes);
     }
 
-    public function count() : int
+    /**
+     * Returns a clone of this instance and all its children, except Location $loc.
+     *
+     * @throws \JsonException
+     * @throws InvariantViolation
+     *
+     * @return static<T>
+     */
+    public function cloneDeep(): self
     {
-        return count($this->nodes);
+        /** @var array<T> $empty */
+        $empty = [];
+        $cloned = new static($empty);
+        foreach ($this->getIterator() as $key => $node) {
+            $cloned[$key] = $node->cloneDeep();
+        }
+
+        return $cloned;
     }
 }
