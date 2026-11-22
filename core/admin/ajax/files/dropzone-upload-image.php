@@ -47,7 +47,15 @@
 		die();
 	}
 
-	$image->store($_FILES["file"]["name"]);
+	if (!$image->store($_FILES["file"]["name"])) {
+		http_response_code(406);
+		header("Content-type: text/plain");
+		echo $image->Error;
+
+		$image->destroy();
+		die();
+	}
+
 	$image->filterGeneratableCrops();
 
 	// If we no longer have our list-preview because this image is tiny...
@@ -73,6 +81,11 @@
 	$image->processThumbnails();
 	$image->processCenterCrops();
 	$crops = $image->processCrops();
+
+	// Crops still need the temporary source image; it is removed once cropping finishes. Otherwise remove it now.
+	if (!count($crops)) {
+		$image->destroy();
+	}
 
 	include BigTree::path("admin/modules/files/process/_resource-prefixes.php");
 

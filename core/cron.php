@@ -21,6 +21,9 @@
 	// Update tag reference counts
 	$admin->updateTagReferenceCounts();
 
+	// Remove temporary upload images and crop data left behind by abandoned crop screens / failed requests
+	$admin->cleanTemporaryFiles();
+
 	// Cache Google Analytics Information
 	$analytics = new BigTreeGoogleAnalytics4;
 

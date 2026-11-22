@@ -112,7 +112,13 @@
 		$image_copy->StoredName = pathinfo($file["file"], PATHINFO_BASENAME);
 		$image_copy->filterGeneratableCrops();
 
-		$bigtree["crops"] += $image_copy->processCrops();
+		$recrops = $image_copy->processCrops();
+
+		if (!count($recrops)) {
+			$image_copy->destroy();
+		}
+
+		$bigtree["crops"] = array_merge($bigtree["crops"], $recrops);
 	}
 
 	$admin->updateResource($_POST["id"], $data);

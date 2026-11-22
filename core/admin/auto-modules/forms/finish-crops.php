@@ -4,13 +4,7 @@
 	 */
 	
 	// Clean up
-	$crops = BigTreeCMS::cacheGet("org.bigtreecms.crops", $_SESSION["bigtree_admin"]["form_data"]["crop_key"]);
-
-	foreach ($crops as $crop) {
-		@unlink($crop["image"]);
-	}
-
-	BigTreeCMS::cacheDelete("org.bigtreecms.crops", $_SESSION["bigtree_admin"]["form_data"]["crop_key"]);
+	BigTreeAdmin::cleanCrops($_SESSION["bigtree_admin"]["form_data"]["crop_key"]);
 
 	if (!empty($_SESSION["bigtree_admin"]["form_data"]["errors"])) {
 		BigTree::redirect($bigtree["form_root"]."error/");

@@ -1106,6 +1106,59 @@
 		}
 
 		/*
+			Function: cleanCrops
+				Removes the temporary source images for a crop set and deletes the crop set from the cache.
+				Call once all crops in the set have been processed (or abandoned).
+
+			Parameters:
+				crop_key - A cache key pointing to the location of crop data.
+		*/
+
+		public static function cleanCrops($crop_key) {
+			$crops = BigTreeCMS::cacheGet("org.bigtreecms.crops", $crop_key);
+			BigTreeCMS::cacheDelete("org.bigtreecms.crops", $crop_key);
+
+			if (!is_array($crops)) {
+				return;
+			}
+
+			foreach (array_unique(array_column($crops, "image")) as $image) {
+				if ($image && file_exists($image)) {
+					@unlink($image);
+				}
+			}
+		}
+
+		/*
+			Function: cleanTemporaryFiles
+				Removes stale temporary image files (site/files/temp-*) and abandoned crop sets.
+				Temporary files are normally removed once an upload is stored and cropped, but are left behind
+				when a crop screen is abandoned or a request fails part way through.
+
+			Parameters:
+				max_age - Age in seconds after which a temporary file is considered abandoned (defaults to 1 day).
+		*/
+
+		public static function cleanTemporaryFiles($max_age = 86400) {
+			$max_age = intval($max_age);
+			$cutoff = time() - $max_age;
+
+			// Abandoned crop sets — clean these first so their source images are removed along with them
+			$q = sqlquery("SELECT `key` FROM bigtree_caches WHERE `identifier` = 'org.bigtreecms.crops'
+						   AND `timestamp` < DATE_SUB(NOW(), INTERVAL $max_age SECOND)");
+
+			while ($f = sqlfetch($q)) {
+				static::cleanCrops($f["key"]);
+			}
+
+			foreach (glob(SITE_ROOT."files/temp-*") ?: [] as $file) {
+				if (is_file($file) && filemtime($file) < $cutoff) {
+					@unlink($file);
+				}
+			}
+		}
+
+		/*
 			Function: clearCache
 				Removes all page cache files in the cache directory.
 		*/
@@ -8185,6 +8238,10 @@
 			$crops = BigTreeCMS::cacheGet("org.bigtreecms.crops", $crop_key);
 			BigTreeCMS::cacheDelete("org.bigtreecms.crops", $crop_key);
 
+			if (!is_array($crops)) {
+				return;
+			}
+
 			foreach ($crops as $key => $crop) {
 				$image_src = $crop["image"];
 				$target_width = $crop["width"];
@@ -8226,8 +8283,8 @@
 			}
 
 			// Remove all the temporary images
-			foreach ($crops as $crop) {
-				@unlink($crop["image"]);
+			foreach (array_unique(array_column($crops, "image")) as $image) {
+				@unlink($image);
 			}
 		}
 

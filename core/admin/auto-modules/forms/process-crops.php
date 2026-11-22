@@ -14,7 +14,9 @@
 	$crops = $cms->cacheGet("org.bigtreecms.crops", $_POST["crop_key"]);
 	$count = count($crops);
 	
-	$return_link = !empty($_POST["return_page"]) ? $_POST["return_page"] : $bigtree["form_root"]."finish-crops/";
+	// finish-crops/ cleans up the temporary source images; any other return page needs us to clean up first
+	$needs_cleanup = !empty($_POST["return_page"]);
+	$return_link = $needs_cleanup ? $_POST["return_page"] : $bigtree["form_root"]."finish-crops/";
 ?>
 <div class="container">
 	<header>
@@ -31,6 +33,9 @@
 		var AllowedThreads = 3;
 		var Counter = $(".container .current");
 		var Completed = 0;
+		var CropKey = <?=json_encode((string) $_POST["crop_key"])?>;
+		var NeedsCleanup = <?=json_encode($needs_cleanup)?>;
+		var ReturnLink = <?=json_encode($return_link)?>;
 		var POST = <?=json_encode($_POST)?>;
 		var Requested = 0;
 		var Total = <?=$count?>;
@@ -45,26 +50,43 @@
 			$.secureAjax("<?=ADMIN_ROOT?>ajax/auto-modules/process-crop/", {
 				method: "POST",
 				data: {
-					crop_key: "<?=$_POST["crop_key"]?>",
+					crop_key: CropKey,
 					index: Requested,
 					x: POST.x[Requested],
 					y: POST.y[Requested],
 					width: POST.width[Requested],
 					height: POST.height[Requested],
 				}
-			}).done(function() {
+			}).fail(function() {
+				BigTree.growl("Cropping Images", "One of your image crops failed to process.", 5000, "error");
+			}).always(function() {
+				// Keep going on failure so the page doesn't stall and the temporary images still get cleaned up
 				Completed++;
 				Counter.html(Completed);
 
 				if (Completed == Total) {
-					window.onbeforeunload = null;
-					document.location.href = "<?=$return_link?>";
+					finish();
 				} else if (Requested < Total) {
-					makeCropRequest(Requested - 1);
+					makeCropRequest();
 				}
 			});
 
 			Requested++;
+		}
+
+		function finish() {
+			window.onbeforeunload = null;
+
+			if (NeedsCleanup) {
+				$.secureAjax("<?=ADMIN_ROOT?>ajax/auto-modules/clean-crops/", {
+					method: "POST",
+					data: { crop_key: CropKey }
+				}).always(function() {
+					document.location.href = ReturnLink;
+				});
+			} else {
+				document.location.href = ReturnLink;
+			}
 		}
 
 		window.onbeforeunload = function(ev) {
