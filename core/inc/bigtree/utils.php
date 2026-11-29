@@ -102,8 +102,18 @@
 				}
 			}
 
-			// Clear the module class list just in case we're missing something.
-			@unlink(SERVER_ROOT."cache/bigtree-module-class-list.json");
+			// The class may be a module added since the class list was cached (for instance on another web node).
+			// Re-check the modules once per request rather than deleting the cache file: class_exists() probes for
+			// classes that were never module classes land here too, and deleting the file while other requests
+			// are reading or rebuilding it can leave them with an empty class list and fatal "Class not found" errors.
+			if (empty($bigtree["module_list_verified"]) && class_exists("BigTreeCMS", false)) {
+				$bigtree["module_list_verified"] = true;
+				$bigtree["module_list"] = BigTreeCMS::getModuleClassList(true);
+
+				if (isset($bigtree["module_list"][$class])) {
+					static::classAutoLoader($class);
+				}
+			}
 		}
 
 		/*

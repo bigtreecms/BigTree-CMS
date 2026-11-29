@@ -28,21 +28,7 @@
 		public function __construct() {
 			global $bigtree;
 
-			// If the cache exists, just use it.
-			if (file_exists(SERVER_ROOT."cache/bigtree-module-class-list.json")) {
-				$items = json_decode(file_get_contents(SERVER_ROOT."cache/bigtree-module-class-list.json"),true);
-			} else {
-				// Get the Module Class List
-				$modules = BigTreeJSONDB::getAll("modules");
-				$items = [];
-
-				foreach ($modules as $module) {
-					$items[$module["class"]] = $module["route"];
-				}
-
-				// Cache it so we don't hit the database.
-				BigTree::putFile(SERVER_ROOT."cache/bigtree-module-class-list.json",BigTree::json($items));
-			}
+			$items = static::getModuleClassList();
 
 			$this->ModuleClassList = $items;
 
@@ -918,6 +904,53 @@
 			}
 
 			return false;
+		}
+
+		/*
+			Function: getModuleClassList
+				Returns the module class => route map used to autoload module classes, from its cache file when possible.
+
+				The cache file is always replaced atomically (written to a temporary file and renamed into place) so that
+				concurrent requests never read a partially written list. A missing or unreadable cache file is rebuilt.
+
+			Parameters:
+				verify - Rebuild the list from the modules JSON database and rewrite the cache file if it differs (defaults to false).
+
+			Returns:
+				An array of module class names to routes.
+		*/
+
+		public static function getModuleClassList(bool $verify = false): array {
+			$file = SERVER_ROOT."cache/bigtree-module-class-list.json";
+			$cached = null;
+
+			if (file_exists($file)) {
+				$cached = json_decode(strval(@file_get_contents($file)), true);
+			}
+
+			if (is_array($cached) && !$verify) {
+				return $cached;
+			}
+
+			$items = [];
+
+			foreach (BigTreeJSONDB::getAll("modules") as $module) {
+				$items[$module["class"]] = $module["route"];
+			}
+
+			if ($items !== $cached && BigTree::isDirectoryWritable($file)) {
+				$temp = $file.".".getmypid().".".uniqid().".tmp";
+
+				if (@file_put_contents($temp, BigTree::json($items)) !== false) {
+					BigTree::setPermissions($temp);
+
+					if (!@rename($temp, $file)) {
+						@unlink($temp);
+					}
+				}
+			}
+
+			return $items;
 		}
 
 		/*
