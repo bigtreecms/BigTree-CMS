@@ -1556,13 +1556,7 @@
 		public function createMessage($subject, $message, $recipients, $in_response_to = 0) {
 			// Clear tags out of the subject, sanitize the message body of XSS attacks.
 			$subject = sqlescape(htmlspecialchars(strip_tags($subject)));
-			$message = strip_tags($message, "<p><b><strong><em><i><a>");
-
-			// Remove onclick and JS hrefs, don't really care of the markup gets bungled in the process
-			$message = preg_replace('/href="javascript:[^"]+"/', '', $message);
-			$message = str_replace('href=javascript:', '', $message);
-			$message = str_replace('onclick=', '', $message);
-			$message = sqlescape($message);
+			$message = sqlescape(static::sanitizeMessageHTML($message));
 
 			$in_response_to = sqlescape($in_response_to);
 
@@ -4504,6 +4498,9 @@
 				return false;
 			}
 
+			// Sanitize on read as well so messages stored before sanitization was tightened can't run script.
+			$message["message"] = static::sanitizeMessageHTML($message["message"]);
+
 			return $message;
 		}
 
@@ -6891,6 +6888,64 @@
 			$hash = sqlescape($hash);
 
 			return sqlfetch(sqlquery("SELECT * FROM bigtree_users WHERE change_password_hash = '$hash'"));
+		}
+
+		/*
+			Function: sanitizeMessageHTML
+				Reduces message center HTML to a safe subset: <p>, <b>, <strong>, <em>, <i> and <a>.
+				Every allowed tag is rebuilt without attributes, except href on <a>, which is kept only
+				for http, https, mailto and relative URLs. This replaces an attribute blocklist that only
+				removed onclick= and javascript: links (other event handlers and style were let through).
+
+			Parameters:
+				html - The message HTML.
+
+			Returns:
+				Sanitized HTML.
+		*/
+
+		public static function sanitizeMessageHTML($html) {
+			if (!is_string($html)) {
+				return "";
+			}
+
+			$html = strip_tags($html, "<p><b><strong><em><i><a>");
+
+			return preg_replace_callback('/<\s*(\/?)\s*(p|b|strong|em|i|a)\b([^>]*)>/i', function($match) {
+				$tag = strtolower($match[2]);
+
+				if ($match[1] === "/") {
+					return "</".$tag.">";
+				}
+
+				if ($tag !== "a") {
+					return "<".$tag.">";
+				}
+
+				if (!preg_match('/\bhref\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'>]+))/i', $match[3], $href_match)) {
+					return "<a>";
+				}
+
+				$href = "";
+
+				for ($x = 3; $x >= 1; $x--) {
+					if (isset($href_match[$x]) && $href_match[$x] !== "") {
+						$href = $href_match[$x];
+						break;
+					}
+				}
+
+				$href = trim(html_entity_decode($href, ENT_QUOTES | ENT_HTML5, "UTF-8"));
+				// Browsers ignore control characters and whitespace inside a scheme ("java\tscript:"), so check without them
+				$scheme_check = preg_replace('/[\x00-\x20\x7F]+/', '', $href);
+				$has_scheme = preg_match('/^[a-z][a-z0-9+.\-]*:/i', $scheme_check);
+
+				if ($href === "" || ($has_scheme && !preg_match('/^(https?|mailto):/i', $scheme_check))) {
+					return "<a>";
+				}
+
+				return '<a href="'.htmlspecialchars($href, ENT_QUOTES, "UTF-8").'">';
+			}, $html);
 		}
 
 		/*
