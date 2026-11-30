@@ -20,6 +20,17 @@ We would love to have the community work with us on BigTree.  Guidelines are cur
 Changelog
 ---------
 
+### 4.6.2
+- SECURITY FIX: Password reset links could be used without a valid reset hash, allowing an unauthenticated user to set the password of an existing account (including developers)
+- SECURITY FIX: Normal users could create users and change user permissions by adding extra segments to Users module URLs
+- SECURITY FIX: Cross site scripting in the message center (message HTML is now reduced to a strict allowlist, including messages that were already stored)
+- UPDATED: Minimum PHP version is now 8.2 due to updated Composer dependencies (GraphQL, Google Analytics Data, Guzzle)
+- UPDATED: The GraphQL API now limits request size, query depth, and query complexity (configurable with graphql_max_request_size, graphql_max_depth, and graphql_max_complexity) and no longer caches failed queries
+- UPDATED: Temporary upload images and crop data left behind by abandoned crop screens or failed requests are now cleaned up daily by cron
+- FIXED: Several ways temporary files could be left behind in site/files after image uploads and re-crops
+- FIXED: Race condition when clearing the module class cache that could cause 500 errors
+- FIXED: Warnings in group based permissions and incorrect fallback to module level permissions for unpublished entries
+
 ### 4.6.1
 - NEW: File manager now shows a File Usage list when editing a file, with links to the pages, modules, and settings that use it (including pending drafts and archived pages)
 - UPDATED: Google Analytics setup instructions now walk through creating a Google Cloud service account JSON key (Google's old client-libraries quickstart is no longer available)
