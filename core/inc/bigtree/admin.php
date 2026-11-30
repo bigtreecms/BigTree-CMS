@@ -887,6 +887,10 @@
 		public static function changePassword($hash, $password) {
 			global $bigtree;
 
+			if (!static::isValidPasswordChangeHash($hash)) {
+				return false;
+			}
+
 			$user = SQL::fetch("SELECT * FROM bigtree_users WHERE change_password_hash = ?", $hash);
 
 			if (!$user) {
@@ -6880,9 +6884,31 @@
 		*/
 
 		public static function getUserByHash($hash) {
+			if (!static::isValidPasswordChangeHash($hash)) {
+				return false;
+			}
+
 			$hash = sqlescape($hash);
 
 			return sqlfetch(sqlquery("SELECT * FROM bigtree_users WHERE change_password_hash = '$hash'"));
+		}
+
+		/*
+			Function: isValidPasswordChangeHash
+				Checks that a value has the shape of a generated password change hash before it is used in a lookup.
+				Users without a pending reset have an empty change_password_hash, and MySQL's PAD SPACE collations
+				treat '' and ' ' as equal, so an empty or whitespace "hash" (e.g. /login/reset-password/+/) would
+				otherwise match the first such user.
+
+			Parameters:
+				hash - The hash to check.
+
+			Returns:
+				true if the hash is an alphanumeric string of at least 32 characters (md5 or randomString(64) output).
+		*/
+
+		public static function isValidPasswordChangeHash($hash) {
+			return is_string($hash) && strlen($hash) >= 32 && strlen($hash) <= 255 && ctype_alnum($hash);
 		}
 
 		/*
