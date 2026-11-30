@@ -35,17 +35,35 @@
 				$field["output"] = $file ? $file : $field["input"];
 			} elseif (!empty($bigtree["post_data"]["__".$field["key"]."_recrop__"]) || !empty($field["recrop"])) {
 				// User has asked for a re-crop
-				$image = new BigTreeImage(str_replace(STATIC_ROOT, SITE_ROOT, $field["input"]), $field["settings"], true);
-				$image_copy = $image->copy();
-				$image_copy->StoredName = pathinfo($field["input"], PATHINFO_BASENAME);
-				$image_copy->filterGeneratableCrops();
-				$crops = $image_copy->processCrops();
+				// The input comes from the request, so only re-crop files stored in site/files or on a remote (cloud) URL.
+				$recrop_source = str_replace(STATIC_ROOT, SITE_ROOT, $field["input"]);
+				$recrop_local = (strpos($recrop_source, SITE_ROOT) === 0);
+				$recrop_allowed = false;
 
-				if (!count($crops)) {
-					$image_copy->destroy();
+				if ($recrop_local) {
+					$recrop_real = realpath($recrop_source);
+					$recrop_files_root = realpath(SITE_ROOT."files");
+					$recrop_allowed = ($recrop_real && $recrop_files_root && strpos($recrop_real, $recrop_files_root.DIRECTORY_SEPARATOR) === 0);
+				} elseif (preg_match('/^https?:\/\//i', $recrop_source)) {
+					$recrop_allowed = true;
 				}
 
-				$bigtree["crops"] = array_merge($bigtree["crops"], $crops);
+				$image = $recrop_allowed ? new BigTreeImage($recrop_source, $field["settings"], true) : null;
+				$image_copy = ($image && !$image->Error) ? $image->copy() : null;
+
+				if ($image_copy) {
+					$image_copy->StoredName = pathinfo($field["input"], PATHINFO_BASENAME);
+					$image_copy->filterGeneratableCrops();
+					$crops = $image_copy->processCrops();
+
+					if (!count($crops)) {
+						$image_copy->destroy();
+					}
+
+					$bigtree["crops"] = array_merge($bigtree["crops"], $crops);
+				} else {
+					$bigtree["errors"][] = array("field" => $field["title"], "error" => "The image could not be re-cropped.");
+				}
 			}
 		}
 	}

@@ -1,5 +1,17 @@
 <?php
-	if (end($bigtree["path"]) != "password" && $bigtree["path"][2] != "profile") {
+	/**
+	 * @global BigTreeAdmin $admin
+	 * @global array $bigtree
+	 * @global string $inc
+	 */
+
+	// Decide based on the file the router resolved rather than the raw URL segments. The router treats
+	// extra segments as commands, so URLs like /users/create/password/ or /users//update/ still load
+	// create.php / update.php and must not be able to skip the administrator check.
+	// Only the profile section (a user editing their own account) is open to non-administrators.
+	$users_resolved_file = isset($inc) && is_string($inc) ? preg_replace("#/+#", "/", str_replace("\\", "/", $inc)) : "";
+
+	if ($users_resolved_file === "" || strpos($users_resolved_file, "/admin/modules/users/profile/") === false) {
 		$admin->requireLevel(1);
 	}
 
