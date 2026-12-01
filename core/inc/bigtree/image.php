@@ -34,6 +34,15 @@
 				$file = "http:".$file;
 			}
 
+			// Only local paths and http(s) URLs may be read. On PHP < 8, filesystem functions such as
+			// getimagesize() unserialize the metadata of phar:// archives (including ones disguised as images),
+			// which allows code execution if the path can be influenced by a user.
+			if (!static::isAllowedSource($file)) {
+				$this->Error = "The file is an invalid image or is an unsupported image type.";
+
+				return;
+			}
+
 			$this->IgnoringMinimums = $ignore_minimums;
 			$this->Settings = $settings;
 			$this->cleanSettings();
@@ -113,6 +122,34 @@
 			}
 		}
 		
+		/*
+			Function: isAllowedSource
+				Checks that an image source is a local path or an http(s) URL rather than another stream wrapper
+				(phar://, compress.zlib://, php://, data:, etc).
+
+			Parameters:
+				file - A file path or URL.
+
+			Returns:
+				true if the source is safe to pass to filesystem functions.
+		*/
+
+		public static function isAllowedSource($file) {
+			if (!is_string($file) || $file === "" || strpos($file, "\0") !== false) {
+				return false;
+			}
+
+			$file = ltrim($file);
+
+			if (preg_match('/^([a-z0-9+.\-]+):\/\//i', $file, $match)) {
+				$scheme = strtolower($match[1]);
+
+				return ($scheme === "http" || $scheme === "https");
+			}
+
+			return (stripos($file, "data:") !== 0);
+		}
+
 		/*
 			Function: centerCrop
 				Crop from the center of an image to create a new one.
