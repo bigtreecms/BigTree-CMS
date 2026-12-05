@@ -297,10 +297,18 @@
 				$page_data = SQL::fetch("SELECT id, template FROM bigtree_pages WHERE path = ?", $route);
 
 				// If this page was moved multiple times, it could have more than one entry in the route history
+				// Track visited routes so a cycle (A -> B -> A, or A -> A) can't loop forever
+				$visited_routes = [$route => true];
+
 				while ($route && !$page_data) {
 					$route = SQL::fetchSingle("SELECT new_route FROM bigtree_route_history WHERE old_route = ?", $route);
 
+					if ($route && isset($visited_routes[$route])) {
+						break;
+					}
+
 					if ($route) {
+						$visited_routes[$route] = true;
 						$page_data = SQL::fetch("SELECT id, template FROM bigtree_pages WHERE path = ?", $route);
 					}
 				}
