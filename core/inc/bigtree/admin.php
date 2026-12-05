@@ -10543,15 +10543,19 @@
 			sqlquery("UPDATE bigtree_pages SET in_nav = '$in_nav', parent = '$parent' WHERE id = '$page'");
 			$path = sqlescape($this->getFullNavigationPath($page));
 
-			// Set the route history
-			sqlquery("DELETE FROM bigtree_route_history WHERE old_route = '$path' OR old_route = '$old_path'");
-			sqlquery("INSERT INTO bigtree_route_history (`old_route`,`new_route`) VALUES ('$old_path','$path')");
+			// Only touch route history / paths if the path actually changed.
+			// "Moving" a page to its current parent would otherwise insert a self-referencing route (A -> A).
+			if ($old_path != $path) {
+				// Set the route history
+				sqlquery("DELETE FROM bigtree_route_history WHERE old_route = '$path' OR old_route = '$old_path'");
+				sqlquery("INSERT INTO bigtree_route_history (`old_route`,`new_route`) VALUES ('$old_path','$path')");
 
-			// Update the page with its new path.
-			sqlquery("UPDATE bigtree_pages SET path = '$path' WHERE id = '$page'");
+				// Update the page with its new path.
+				sqlquery("UPDATE bigtree_pages SET path = '$path' WHERE id = '$page'");
 
-			// Update the paths of any child pages.
-			$this->updateChildPagePaths($page);
+				// Update the paths of any child pages.
+				$this->updateChildPagePaths($page);
+			}
 			$this->track("bigtree_pages", $page, "moved");
 		}
 

@@ -264,7 +264,7 @@
 			$route = false;
 			$additional_commands = "";
 			$x = count($path);
-			$max_depth = 5;
+			$max_depth = 50;
 
 			while ($x) {
 				$route = SQL::fetchSingle("SELECT new_route FROM bigtree_route_history WHERE old_route = ?", implode("/", array_slice($path, 0, $x)));
@@ -285,10 +285,18 @@
 				$page_data = SQL::fetch("SELECT id, template FROM bigtree_pages WHERE path = ?", $route);
 
 				// If this page was moved multiple times, it could have more than one entry in the route history
+				// Track visited routes so a cycle (A -> B -> A, or A -> A) stops immediately; max_depth is a backstop
+				$visited_routes = [$route => true];
+
 				while ($route && !$page_data && $max_depth--) {
 					$route = SQL::fetchSingle("SELECT new_route FROM bigtree_route_history WHERE old_route = ?", $route);
 
+					if ($route && isset($visited_routes[$route])) {
+						break;
+					}
+
 					if ($route) {
+						$visited_routes[$route] = true;
 						$page_data = SQL::fetch("SELECT id, template FROM bigtree_pages WHERE path = ?", $route);
 					}
 				}
