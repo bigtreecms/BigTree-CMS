@@ -1,5 +1,18 @@
 <?php
 	$security_policy = $cms->getSetting("bigtree-internal-security-policy");
+	$ip_errors = [];
+
+	// A save was rejected for invalid IP rules: redraw the form as it was submitted
+	if (!empty($_SESSION["bigtree_admin"]["security_policy_errors"])) {
+		$ip_errors = $_SESSION["bigtree_admin"]["security_policy_errors"];
+		$security_policy = array_intersect_key((array) ($_SESSION["bigtree_admin"]["security_policy_saved"] ?? []), array_flip([
+			"user_fails", "ip_fails", "password", "two_factor", "remember_disabled", "logout_all", "allowed_ips", "banned_ips"
+		]));
+
+		unset($_SESSION["bigtree_admin"]["security_policy_errors"]);
+		unset($_SESSION["bigtree_admin"]["security_policy_saved"]);
+	}
+
 	$two_factor = false;
 	$remember_disabled = false;
 	$logout_all = false;
@@ -9,6 +22,22 @@
 		$session_handler = "db";
 	} else {
 		$session_handler = "default";
+	}
+
+	// Detect a proxy / load balancer in front of BigTree that isn't listed in trusted_proxies.
+	// Without it, every visitor appears to come from the proxy's address, so an IP ban would ban everyone.
+	$detected_ip = BigTree::remoteIP();
+	$connecting_ip = $_SERVER["REMOTE_ADDR"] ?? "";
+	$legacy_ip_detection = !isset($bigtree["config"]["trusted_proxies"]);
+	$untrusted_proxy = false;
+
+	if (!$legacy_ip_detection && !BigTree\IP::matchesAny($connecting_ip, $bigtree["config"]["trusted_proxies"])) {
+		foreach (["HTTP_X_FORWARDED_FOR", "HTTP_FORWARDED", "HTTP_X_REAL_IP", "HTTP_CF_CONNECTING_IP", "HTTP_TRUE_CLIENT_IP", "HTTP_CLIENT_IP"] as $forwarding_header) {
+			if (!empty($_SERVER[$forwarding_header])) {
+				$untrusted_proxy = true;
+				break;
+			}
+		}
 	}
 ?>
 <div class="container" id="security_settings">
@@ -73,14 +102,43 @@
 					?>
 				</div>
 				<div class="right">
-					<fieldset>
+					<?php
+						if ($legacy_ip_detection) {
+					?>
+					<div class="alert">
+						<span></span>
+						<p>
+							<strong>Spoofable IP Detection</strong>
+							<code>$bigtree["config"]["trusted_proxies"]</code> isn't set in /custom/environment.php, so BigTree trusts forwarding headers such as X-Forwarded-For from any client.
+							Anyone can use them to get past the allowed IP ranges or avoid IP bans.
+							Set it to your load balancer / proxy / CDN addresses, or to <code>[]</code> if visitors connect to BigTree directly.
+						</p>
+					</div>
+					<?php
+						} elseif ($untrusted_proxy) {
+					?>
+					<div class="alert">
+						<span></span>
+						<p>
+							<strong>Proxy Not Trusted</strong>
+							This request came from <?=htmlspecialchars($connecting_ip)?> with a forwarding header, which usually means a load balancer, proxy or CDN sits in front of BigTree.
+							If so, add its address to <code>$bigtree["config"]["trusted_proxies"]</code> in /custom/environment.php. Until then every visitor appears to come from the proxy's address, so IP bans and allowed IP ranges apply to everyone at once.
+						</p>
+					</div>
+					<?php
+						}
+					?>
+					<p>BigTree sees your IP address as <strong><?=htmlspecialchars((string) $detected_ip)?></strong>.</p>
+					<fieldset<?php if (!empty($ip_errors["allowed_ips"])) { ?> class="form_error"<?php } ?>>
 						<h3>Allowed IP Ranges</h3>
-						<p>Enter IP address ranges below to restrict login access.<br />Each line should contain two IP addresses separated by a comma that delineate the beginning and end of the IP ranges.</p>
-						<textarea name="allowed_ips" placeholder="i.e. 192.168.1.1, 192.168.1.128"><?=$allowed_ips ?? ""?></textarea>
+						<p>Enter IP address ranges below to restrict login access (IPv4 or IPv6, one per line).<br />Each line can be a single address, a CIDR block (e.g. 192.168.1.0/24 or 2001:db8::/48), or two addresses separated by a comma that mark the beginning and end of a range.</p>
+						<?php if (!empty($ip_errors["allowed_ips"])) { ?><p class="form_error_reason"><?=htmlspecialchars($ip_errors["allowed_ips"])?></p><?php } ?>
+						<textarea name="allowed_ips" placeholder="i.e. 192.168.1.0/24"><?=$allowed_ips ?? ""?></textarea>
 					</fieldset>
-					<fieldset>
+					<fieldset<?php if (!empty($ip_errors["banned_ips"])) { ?> class="form_error"<?php } ?>>
 						<h3>Permanent Ban List</h3>
-						<p>Include a list of IP addresses you wish to permanently ban from logging into the admin area (one per line).</p>
+						<p>Include a list of IP addresses you wish to permanently ban from logging into the admin area (one per line).<br />Single addresses, CIDR blocks, and comma-separated ranges are all accepted, for both IPv4 and IPv6.</p>
+						<?php if (!empty($ip_errors["banned_ips"])) { ?><p class="form_error_reason"><?=htmlspecialchars($ip_errors["banned_ips"])?></p><?php } ?>
 						<textarea name="banned_ips"><?=$banned_ips ?? ""?></textarea>
 					</fieldset>
 

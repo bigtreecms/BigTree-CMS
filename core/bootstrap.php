@@ -140,6 +140,7 @@
 		"BigTree\\GraphQL\\QueryService" => "inc/bigtree/GraphQL/QueryService.php",
 		"BigTree\\GraphQL\\TypeService" => "inc/bigtree/GraphQL/TypeService.php",
 		"BigTree\\WebAuthn" => "inc/bigtree/webauthn.php",
+		"BigTree\\IP" => "inc/bigtree/ip.php",
 		"S3" => "inc/lib/amazon-s3.php",
 		"CF_Authentication" => "inc/lib/rackspace/cloud.php",
 		"CSSMin" => "inc/lib/CSSMin.php",

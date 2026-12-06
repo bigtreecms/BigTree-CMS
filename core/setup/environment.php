@@ -21,6 +21,23 @@
 	$bigtree["config"]["session_handler"] = "[session_handler]"; // Change to "db" to use BigTree's session handler or "default" for PHP's default
 	$bigtree["config"]["ssl_only_session_cookie"] = false;
 
+	/*
+		Load Balancers / Proxies / CDNs
+		-------------------------------
+		If requests reach BigTree through a load balancer, reverse proxy or CDN, list the proxies' addresses
+		below (single IPs or CIDR blocks such as "10.0.0.0/8" or "2001:db8::/32"). The client's IP is only read
+		from "trusted_proxy_header" when the request comes from one of these addresses; otherwise the
+		connecting address is used, since any client can send that header. Login bans and the security
+		policy's IP rules depend on getting this right. Leave it as an empty array if visitors connect directly.
+		(If this setting is removed entirely, BigTree falls back to trusting forwarding headers from anyone.)
+
+		"trusted_proxy_header" is usually "X-Forwarded-For". Other options include "Forwarded",
+		"CF-Connecting-IP" (Cloudflare), "True-Client-IP" (Akamai) or "X-Real-IP" (nginx).
+	*/
+
+	$bigtree["config"]["trusted_proxies"] = [];
+	$bigtree["config"]["trusted_proxy_header"] = "X-Forwarded-For";
+
 	// Database Environment
 	$bigtree["config"]["db"]["host"] = "[host]";
 	$bigtree["config"]["db"]["name"] = "[db]";

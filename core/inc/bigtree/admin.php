@@ -7160,41 +7160,21 @@
 		public function initSecurity() {
 			global $bigtree;
 
-			$ip = ip2long(BigTree::remoteIP());
+			$ip = BigTree::remoteIP();
 			$bigtree["security-policy"] = $p = BigTreeCMS::getSetting("bigtree-internal-security-policy");
 
-			// Check banned IPs list for the user's IP
-			if (!empty($p["banned_ips"])) {
-				$banned = explode("\n", $p["banned_ips"]);
-
-				foreach ($banned as $address) {
-					if (ip2long(trim($address)) == $ip) {
-						$bigtree["layout"] = "login";
-						$this->stop(file_get_contents(BigTree::path("admin/pages/ip-restriction.php")));
-					}
-				}
+			// Check banned IPs list (single addresses, CIDR blocks or start/end ranges) for the user's IP
+			if (BigTree\IP::matchesAny($ip, $p["banned_ips"] ?? "")) {
+				$bigtree["layout"] = "login";
+				$this->stop(file_get_contents(BigTree::path("admin/pages/ip-restriction.php")));
 			}
 
-			// Check allowed IP ranges list for user's IP
-			if (!empty($p["allowed_ips"])) {
-				$allowed = false;
-				// Go through the list and see if our IP address is allowed
-				$list = explode("\n", $p["allowed_ips"]);
+			// Check allowed IP ranges list for user's IP -- an address that can't be parsed is never allowed
+			$allowed_ips = BigTree\IP::splitRules($p["allowed_ips"] ?? "");
 
-				foreach ($list as $item) {
-					[$begin, $end] = explode(",", $item);
-					$begin = ip2long(trim($begin));
-					$end = ip2long(trim($end));
-
-					if ($begin <= $ip && $end >= $ip) {
-						$allowed = true;
-					}
-				}
-
-				if (!$allowed) {
-					$bigtree["layout"] = "login";
-					$this->stop(file_get_contents(BigTree::path("admin/pages/ip-restriction.php")));
-				}
+			if (count($allowed_ips) && !BigTree\IP::matchesAny($ip, $allowed_ips)) {
+				$bigtree["layout"] = "login";
+				$this->stop(file_get_contents(BigTree::path("admin/pages/ip-restriction.php")));
 			}
 		}
 
@@ -7555,16 +7535,26 @@
 		/*
 			Function: isIPBanned
 				Checks to see if the requesting IP address is banned and should not be allowed to attempt login.
+				IPv6 addresses are checked by their /64 network (see BigTree\IP::banKey).
+
+			Parameters:
+				ip - A printable IPv4 or IPv6 address (defaults to the requesting IP)
 
 			Returns:
 				true if the IP is banned
 		*/
 
-		public static function isIPBanned($ip) {
+		public static function isIPBanned($ip = null) {
 			global $bigtree;
 
+			$key = BigTree\IP::banKey($ip ?? BigTree::remoteIP());
+
+			if ($key === null) {
+				return false;
+			}
+
 			// Check to see if this IP is already banned from logging in.
-			$ban = sqlfetch(sqlquery("SELECT * FROM bigtree_login_bans WHERE expires > NOW() AND ip = '$ip'"));
+			$ban = SQL::fetch("SELECT * FROM bigtree_login_bans WHERE expires > NOW() AND ip = UNHEX(?)", bin2hex($key));
 
 			if ($ban) {
 				$bigtree["ban_expiration"] = date("F j, Y @ g:ia", strtotime($ban["expires"]));
@@ -7667,7 +7657,7 @@
 		public static function login($email, $password, $stay_logged_in = false, $domain = null, $two_factor_token = null) {
 			global $bigtree;
 
-			$ip = ip2long(BigTree::remoteIP());
+			$ip = BigTree::remoteIP();
 
 			if ($two_factor_token) {
 				$user = SQL::fetch("SELECT * FROM bigtree_users WHERE 2fa_login_token = ?", $two_factor_token);
@@ -7816,7 +7806,11 @@
 					$user_id = "NULL";
 				}
 
-				sqlquery("INSERT INTO bigtree_login_attempts (`ip`,`user`) VALUES ('$ip', $user_id)");
+				// IPv4 addresses are tracked individually, IPv6 addresses by their /64 network
+				$ip_key = BigTree\IP::banKey($ip);
+				$ip_hex = ($ip_key === null) ? null : bin2hex($ip_key);
+
+				SQL::query("INSERT INTO bigtree_login_attempts (`ip`, `user`) VALUES (UNHEX(?), ?)", $ip_hex, $user["id"] ?? null);
 
 				// See if this attempt earns the user a ban - first verify the policy is completely filled out (3 parts)
 				if ($user["id"] && count(array_filter((array) $bigtree["security-policy"]["user_fails"])) == 3) {
@@ -7831,7 +7825,7 @@
 						if ($existing) {
 							sqlquery("UPDATE bigtree_login_bans SET expires = DATE_ADD(NOW(),INTERVAL ".$p["ban"]." MINUTE) WHERE id = '".$existing["id"]."'");
 						} else {
-							sqlquery("INSERT INTO bigtree_login_bans (`ip`,`user`,`expires`) VALUES ('$ip', $user_id, DATE_ADD(NOW(), INTERVAL ".$p["ban"]." MINUTE))");
+							SQL::query("INSERT INTO bigtree_login_bans (`ip`, `user`, `expires`) VALUES (UNHEX(?), ?, DATE_ADD(NOW(), INTERVAL ".intval($p["ban"])." MINUTE))", $ip_hex, $user["id"]);
 						}
 
 						$bigtree["ban_expiration"] = date("F j, Y @ g:ia", strtotime("+".$p["ban"]." minutes"));
@@ -7840,18 +7834,19 @@
 				}
 
 				// See if this attempt earns the IP as a whole a ban - first verify the policy is completely filled out (3 parts)
-				if (count(array_filter((array) $bigtree["security-policy"]["ip_fails"])) == 3) {
+				// An address we can't parse can't be tracked, so it's skipped rather than lumped in with every other unparseable address
+				if ($ip_hex !== null && count(array_filter((array) $bigtree["security-policy"]["ip_fails"])) == 3) {
 					$p = $bigtree["security-policy"]["ip_fails"];
-					$r = sqlrows(sqlquery("SELECT * FROM bigtree_login_attempts WHERE `ip` = '$ip' AND `timestamp` >= DATE_SUB(NOW(),INTERVAL ".$p["time"]." MINUTE)"));
+					$r = SQL::fetchSingle("SELECT COUNT(*) FROM bigtree_login_attempts WHERE `ip` = UNHEX(?) AND `timestamp` >= DATE_SUB(NOW(), INTERVAL ".intval($p["time"])." MINUTE)", $ip_hex);
 
 					// Earned a ban
 					if ($r >= $p["count"]) {
-						$existing = sqlfetch(sqlquery("SELECT * FROM bigtree_login_bans WHERE `ip` = '$ip' AND expires >= NOW()"));
+						$existing = SQL::fetch("SELECT * FROM bigtree_login_bans WHERE `ip` = UNHEX(?) AND expires >= NOW()", $ip_hex);
 
 						if ($existing) {
-							sqlquery("UPDATE bigtree_login_bans SET expires = DATE_ADD(NOW(),INTERVAL ".$p["ban"]." HOUR) WHERE id = '".$existing["id"]."'");
+							SQL::query("UPDATE bigtree_login_bans SET expires = DATE_ADD(NOW(), INTERVAL ".intval($p["ban"])." HOUR) WHERE id = ?", $existing["id"]);
 						} else {
-							sqlquery("INSERT INTO bigtree_login_bans (`ip`,`expires`) VALUES ('$ip',DATE_ADD(NOW(),INTERVAL ".$p["ban"]." HOUR))");
+							SQL::query("INSERT INTO bigtree_login_bans (`ip`, `expires`) VALUES (UNHEX(?), DATE_ADD(NOW(), INTERVAL ".intval($p["ban"])." HOUR))", $ip_hex);
 						}
 
 						$bigtree["ban_expiration"] = date("F j, Y @ g:ia", strtotime("+".$p["ban"]." hours"));
@@ -11054,7 +11049,7 @@
 		public static function verifyLogin2FA($email, $password) {
 			global $bigtree;
 
-			$ip = ip2long(BigTree::remoteIP());
+			$ip = BigTree::remoteIP();
 
 			if (static::isIPBanned($ip)) {
 				return null;
@@ -11265,7 +11260,7 @@
 			}
 
 			// Check IP / user bans
-			$ip = ip2long(BigTree::remoteIP());
+			$ip = BigTree::remoteIP();
 
 			if (static::isIPBanned($ip) || static::isUserBanned($user["id"])) {
 				return false;

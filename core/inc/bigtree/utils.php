@@ -1936,32 +1936,32 @@
 
 		/*
 			Function: remoteIP
-				Returns the remote user's IP address (works with load balancers).
+				Returns the remote user's IP address.
+
+				Forwarding headers (X-Forwarded-For etc.) are only read when the request comes from a proxy
+				listed in $bigtree["config"]["trusted_proxies"]; otherwise REMOTE_ADDR is used, since any client
+				can send those headers. See BigTree\IP::clientAddress for details.
+
+				Installs whose environment.php predates the setting (trusted_proxies not set at all) keep the old
+				behavior of trusting forwarding headers from anyone, so upgrades behind load balancers don't break.
+				Setting trusted_proxies, even to an empty array, turns that off.
 
 			Returns:
 				An IP address
 		*/
 
 		public static function remoteIP() {
-			if (!empty($_SERVER["HTTP_CLIENT_IP"])) {
-				return $_SERVER["HTTP_CLIENT_IP"];
-			} elseif (!empty($_SERVER["HTTP_X_FORWARDED_FOR"])) {
-				return $_SERVER["HTTP_X_FORWARDED_FOR"];
-			} elseif (!empty($_SERVER["HTTP_X_FORWARDED"])) {
-				return $_SERVER["HTTP_X_FORWARDED"];
-			} elseif (!empty($_SERVER["HTTP_FORWARDED_FOR"])) {
-				return $_SERVER["HTTP_FORWARDED_FOR"];
-			} elseif (!empty($_SERVER["HTTP_FORWARDED"])) {
-				return $_SERVER["HTTP_FORWARDED"];
-			} elseif (!empty($_SERVER["HTTP_X_CLUSTER_CLIENT_IP"])) {
-				return $_SERVER["HTTP_X_CLUSTER_CLIENT_IP"];
-			} elseif (!empty($_SERVER["HTTP_CF_CONNECTING_IP"])) {
-				return $_SERVER["HTTP_CF_CONNECTING_IP"];
-			} elseif (!empty($_SERVER["REMOTE_ADDR"])) {
-				return $_SERVER["REMOTE_ADDR"];
+			global $bigtree;
+
+			if (!isset($bigtree["config"]["trusted_proxies"])) {
+				return BigTree\IP::legacyClientAddress($_SERVER);
 			}
 
-			return null;
+			return BigTree\IP::clientAddress(
+				$_SERVER,
+				$bigtree["config"]["trusted_proxies"] ?? [],
+				$bigtree["config"]["trusted_proxy_header"] ?? "X-Forwarded-For"
+			);
 		}
 
 		/*
