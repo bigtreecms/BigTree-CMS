@@ -429,15 +429,24 @@
 
 			Parameters:
 				port - Whether to return the port for connections not on port 80 (defaults to false)
+
+			Returns:
+				The current URL, or WWW_ROOT when there is no web request (i.e. running from the command line).
 		*/
 
 		public static function currentURL($port = false) {
-			$protocol = static::getIsSSL() ? "https://" : "http://";
+			if (empty($_SERVER["SERVER_NAME"])) {
+				return defined("WWW_ROOT") ? WWW_ROOT : "";
+			}
 
-			if ($_SERVER["SERVER_PORT"] != "80" && $port) {
-				return $protocol.$_SERVER["SERVER_NAME"].":".$_SERVER["SERVER_PORT"].$_SERVER["REQUEST_URI"];
+			$protocol = static::getIsSSL() ? "https://" : "http://";
+			$server_port = $_SERVER["SERVER_PORT"] ?? "80";
+			$request_uri = $_SERVER["REQUEST_URI"] ?? "/";
+
+			if ($server_port != "80" && $port) {
+				return $protocol.$_SERVER["SERVER_NAME"].":".$server_port.$request_uri;
 			} else {
-				return $protocol.$_SERVER["SERVER_NAME"].$_SERVER["REQUEST_URI"];
+				return $protocol.$_SERVER["SERVER_NAME"].$request_uri;
 			}
 		}
 

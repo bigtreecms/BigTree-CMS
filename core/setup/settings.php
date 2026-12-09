@@ -62,6 +62,9 @@
 	// Encryption key for encrypted settings
 	$bigtree["config"]["settings_key"] = "[settings_key]";
 
+	// Page revisions - by default only the last 10 revisions (and any from the past month) are kept. Set to true to keep every revision.
+	$bigtree["config"]["unlimited_page_revisions"] = false;
+
 	// Version Ping - Change to true to disable reporting of your current version to the BigTree developers
 	$bigtree["config"]["disable_ping"] = false;
 

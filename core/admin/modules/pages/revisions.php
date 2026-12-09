@@ -90,16 +90,19 @@
 		<span class="pages_edit">Delete</span>
 	</header>
 	<ul>
-		<li class="active">
+		<li class="active<?php if (!empty($page["change_summary"])) { ?> has_change_summary<?php } ?>">
 			<section class="pages_last_edited"><?=$admin->convertTimestampToUser($page["updated_at"], $bigtree["config"]["date_format"]." @ g:i a")?></section>
 			<section class="pages_draft_author"><span class="gravatar"><img src="<?=BigTree::gravatar($current_author["email"], 36)?>" alt="" /></span><?=$current_author["name"]?><span class="active_draft">Active</span></section>
 			<section class="pages_draft_deleted"></section>
 			<section class="pages_delete"><a href="#" class="icon_save"></a></section>
 			<section class="pages_publish"></section>
 			<section class="pages_edit"></section>
+			<?php if (!empty($page["change_summary"])) { ?>
+			<div class="pages_change_summary"><?=BigTree::safeEncode($page["change_summary"])?></div>
+			<?php } ?>
 		</li>
 		<?php foreach ($revisions["unsaved"] as $r) { ?>
-		<li>
+		<li<?php if (!empty($r["change_summary"])) { ?> class="has_change_summary"<?php } ?>>
 			<section class="pages_last_edited"><?=$admin->convertTimestampToUser($r["updated_at"], $bigtree["config"]["date_format"]." @ g:i a")?></section>
 			<section class="pages_draft_author"><span class="gravatar"><img src="<?=BigTree::gravatar($r["email"], 36)?>" alt="" /></span><?=$r["name"]?></section>
 			<section class="pages_draft_deleted">
@@ -114,6 +117,9 @@
 			<section class="pages_delete"><a href="#<?=$r["id"]?>" class="icon_save"></a></section>
 			<section class="pages_publish"><a href="#<?=$r["id"]?>" class="icon_draft"></a></section>
 			<section class="pages_edit"><a href="#<?=$r["id"]?>" class="icon_delete"></a></section>
+			<?php if (!empty($r["change_summary"])) { ?>
+			<div class="pages_change_summary"><?=BigTree::safeEncode($r["change_summary"])?></div>
+			<?php } ?>
 		</li>
 		<?php } ?>
 	</ul>
@@ -128,7 +134,7 @@
 	</header>
 	<ul>
 		<?php foreach ($revisions["saved"] as $r) { ?>
-		<li>
+		<li<?php if (!empty($r["change_summary"])) { ?> class="has_change_summary"<?php } ?>>
 			<section class="pages_last_edited"><?=$admin->convertTimestampToUser($r["updated_at"], $bigtree["config"]["date_format"]." @ g:i a")?></section>
 			<section class="pages_draft_description">
 				<?php
@@ -143,6 +149,9 @@
 			</section>
 			<section class="pages_publish"><a href="#<?=$r["id"]?>" class="icon_draft"></a></section>
 			<section class="pages_edit"><a href="#<?=$r["id"]?>" class="icon_delete"></a></section>
+			<?php if (!empty($r["change_summary"])) { ?>
+			<div class="pages_change_summary"><?=BigTree::safeEncode($r["change_summary"])?></div>
+			<?php } ?>
 		</li>
 		<?php } ?>
 	</ul>

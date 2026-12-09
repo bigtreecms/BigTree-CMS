@@ -99,23 +99,28 @@
 	
 					$links[] = $link;
 	
-					// Added routed template support
-					$template = BigTreeJSONDB::get("templates", $f["template"]);
-	
-					if ($template["module"]) {
+					// Added routed template support (external link pages have no template)
+					$template = $f["template"] ? BigTreeJSONDB::get("templates", $f["template"]) : null;
+
+					if (!empty($template["module"])) {
 						$module = BigTreeJSONDB::get("modules", $template["module"]);
-	
-						if ($module && $module["class"]) {
+
+						if (!empty($module["class"]) && class_exists($module["class"])) {
 							$mod = new $module["class"];
-	
+
 							if (method_exists($mod,"getSitemap")) {
 								$subnav = $mod->getSitemap($f);
-	
-								foreach ($subnav as $s) {
-									$links[] = $s["link"];
+
+								foreach (is_array($subnav) ? $subnav : [] as $s) {
+									// "link" is the documented key, some modules return "url" instead
+									$sublink = $s["link"] ?? $s["url"] ?? null;
+
+									if ($sublink) {
+										$links[] = $sublink;
+									}
 								}
 							}
-	
+
 							$mod = $subnav = null;
 						}
 					}

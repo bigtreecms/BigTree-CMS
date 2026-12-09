@@ -3,10 +3,14 @@
 		$server_root = str_replace("core/cron.php","",strtr(__FILE__, "\\", "/"));
 	}
 
-	include $server_root."custom/environment.php";
-	include $server_root."custom/settings.php";
-	include $server_root."core/bootstrap.php";
-	include $server_root."core/inc/bigtree/sitemap.php";
+	// A wrapper script may have already bootstrapped BigTree before including this file
+	if (!defined("BIGTREE_VERSION")) {
+		include $server_root."custom/environment.php";
+		include $server_root."custom/settings.php";
+		include $server_root."core/bootstrap.php";
+	}
+
+	include_once $server_root."core/inc/bigtree/sitemap.php";
 
 	$admin = new BigTreeAdmin;
 
@@ -49,3 +53,6 @@
 		$session_handler = new BigTreeSessionHandler;
 		$session_handler->gc(ini_get("session.gc_maxlifetime"));
 	}
+
+	// Generate AI change summaries last, since a large backlog can take a while (stops after 30 minutes, the rest waits for the next run)
+	BigTreeAdmin::runPageChangeSummaryQueue(1800, php_sapi_name() == "cli");

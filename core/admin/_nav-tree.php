@@ -138,6 +138,9 @@
 				["title" => "Yahoo BOSS", "link" => "developer/geocoding/yahoo-boss", "icon" => "yahoo", "hidden" => true],
 				["title" => "MapQuest", "link" => "developer/geocoding/mapquest", "icon" => "mapquest", "hidden" => true]
 			]],
+			["title" => "AI Service", "link" => "developer/ai", "icon" => "ai", "hidden" => true, "children" => [
+				["title" => "Regenerate Change Summaries", "link" => "developer/ai/regenerate", "icon" => "ai", "hidden" => true]
+			]],
 			["title" => "Email Delivery", "link" => "developer/email", "icon" => "messages", "hidden" => true],
 			["title" => "Service APIs", "link" => "developer/services", "icon" => "api", "hidden" => true, "children" => [
 				["title" => "Twitter API", "link" => "developer/services/twitter", "icon" => "twitter", "hidden" => true],

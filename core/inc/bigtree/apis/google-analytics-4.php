@@ -128,7 +128,7 @@
 			return [
 				"views" => $data["screenPageViews"] ?? 0,
 				"visits" => $data["sessions"] ?? 0,
-				"bounces" => ceil($data["bounceRate"] ?? 0 * $data["sessions"]),
+				"bounces" => ceil(($data["bounceRate"] ?? 0) * ($data["sessions"] ?? 0)),
 				"bounce_rate" => ($data["bounceRate"] ?? 0) * 100,
 				"average_time" => $time,
 				"average_time_seconds" => $time_on_site,

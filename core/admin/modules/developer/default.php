@@ -143,6 +143,10 @@
 			<span class="geocoding"></span>
 			<p>Geocoding</p>
 		</a>
+		<a class="box_select" href="<?=DEVELOPER_ROOT?>ai/">
+			<span class="ai"></span>
+			<p>AI Service</p>
+		</a>
 		<a class="box_select" href="<?=DEVELOPER_ROOT?>email/">
 			<span class="messages"></span>
 			<p>Email Delivery</p>
