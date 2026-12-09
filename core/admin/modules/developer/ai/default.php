@@ -6,7 +6,8 @@
 		"openai" => '<a href="https://platform.openai.com/" target="_blank">OpenAI</a> API keys can be created on the API Keys page of the OpenAI platform dashboard.',
 		"anthropic" => '<a href="https://platform.claude.com/" target="_blank">Anthropic</a> API keys can be created on the API Keys page of the Claude Console.',
 		"google" => '<a href="https://aistudio.google.com/" target="_blank">Google Gemini</a> API keys can be created in Google AI Studio.',
-		"xai" => '<a href="https://console.x.ai/" target="_blank">xAI</a> API keys can be created on the API Keys page of the xAI console.'
+		"xai" => '<a href="https://console.x.ai/" target="_blank">xAI</a> API keys can be created on the API Keys page of the xAI console.',
+		"meta" => '<a href="https://dev.meta.ai/" target="_blank">Meta Model API</a> keys can be created in the Meta Model API dashboard (public preview for US developers). Avoid "-contributor" models: Meta uses data sent to them to improve its products.'
 	];
 ?>
 <div class="container">

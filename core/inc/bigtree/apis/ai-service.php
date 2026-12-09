@@ -1,7 +1,7 @@
 <?php
 	/*
 		Class: BigTreeAIService
-			A common interface for generating text through various AI providers (OpenAI, Anthropic, Google Gemini, xAI Grok).
+			A common interface for generating text through various AI providers (OpenAI, Anthropic, Google Gemini, xAI Grok, Meta Muse).
 	*/
 
 	class BigTreeAIService {
@@ -10,14 +10,23 @@
 			"openai" => "gpt-6.2-sol",
 			"anthropic" => "claude-opus-5-5",
 			"google" => "gemini-3.8-flash",
-			"xai" => "grok-4.7"
+			"xai" => "grok-4.7",
+			"meta" => "muse-spark-1.3"
 		];
 
 		public static $Services = [
 			"openai" => "OpenAI",
 			"anthropic" => "Anthropic",
 			"google" => "Google Gemini",
-			"xai" => "xAI Grok"
+			"xai" => "xAI Grok",
+			"meta" => "Meta Muse"
+		];
+
+		// Providers that use the OpenAI Responses API format
+		public static $ResponsesAPIEndpoints = [
+			"openai" => "https://api.openai.com/v1/responses",
+			"xai" => "https://api.x.ai/v1/responses",
+			"meta" => "https://api.meta.ai/v1/responses"
 		];
 
 		// Anthropic models that accept server-side refusal fallbacks
@@ -137,8 +146,8 @@
 			$key = $this->Settings[$this->Service."_key"];
 			$model = $this->getModel();
 
-			// OpenAI and xAI share the Responses API format
-			if ($this->Service == "openai" || $this->Service == "xai") {
+			// OpenAI, xAI, and Meta share the Responses API format
+			if (isset(static::$ResponsesAPIEndpoints[$this->Service])) {
 				$input = [];
 
 				if ($system) {
@@ -148,7 +157,7 @@
 				$input[] = ["role" => "user", "content" => $prompt];
 
 				return [
-					"url" => $this->Service == "openai" ? "https://api.openai.com/v1/responses" : "https://api.x.ai/v1/responses",
+					"url" => static::$ResponsesAPIEndpoints[$this->Service],
 					"body" => ["model" => $model, "input" => $input, "max_output_tokens" => $max_tokens],
 					"headers" => ["Authorization: Bearer ".$key]
 				];
@@ -220,7 +229,7 @@
 
 			$text = "";
 
-			if ($this->Service == "openai" || $this->Service == "xai") {
+			if (isset(static::$ResponsesAPIEndpoints[$this->Service])) {
 				foreach ($json["output"] ?? [] as $item) {
 					if (($item["type"] ?? "") != "message") {
 						continue;
