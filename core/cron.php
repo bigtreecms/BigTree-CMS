@@ -22,37 +22,44 @@
 		$admin->updateInternalSettingValue("bigtree-internal-daily-digest-last-sent", time());
 	}
 
-	// Update tag reference counts
-	$admin->updateTagReferenceCounts();
+	// Everything else here only needs to happen once a day, so cron can be scheduled more often to keep up with AI change summaries
+	$daily_last_run = intval($cms->getSetting("bigtree-internal-cron-daily-last-run"));
 
-	// Remove temporary upload images and crop data left behind by abandoned crop screens / failed requests
-	$admin->cleanTemporaryFiles();
+	if ((time() - $daily_last_run) > (24 * 60 * 60) - 300) {
+		$admin->updateInternalSettingValue("bigtree-internal-cron-daily-last-run", time());
 
-	// Cache Google Analytics Information
-	$analytics = new BigTreeGoogleAnalytics4;
+		// Update tag reference counts
+		$admin->updateTagReferenceCounts();
 
-	if (!empty($analytics->Settings["credentials"])) {
-		$analytics->cacheInformation();
+		// Remove temporary upload images and crop data left behind by abandoned crop screens / failed requests
+		$admin->cleanTemporaryFiles();
+
+		// Cache Google Analytics Information
+		$analytics = new BigTreeGoogleAnalytics4;
+
+		if (!empty($analytics->Settings["credentials"])) {
+			$analytics->cacheInformation();
+		}
+
+		// Ping bigtreecms.org with current version stats
+		if (empty($bigtree["config"]["disable_ping"])) {
+			BigTree::cURL("https://www.bigtreecms.org/ajax/ping/?www_root=".urlencode(WWW_ROOT)."&version=".urlencode(BIGTREE_VERSION));
+		}
+
+		// Re-generate sitemap.xml.
+		$sitemap = new BigTreeSitemapGenerator;
+		$xml = $sitemap->generateSitemap();
+		$sitemap->saveFile($xml);
+
+		// If we're using database-based sessions, do a garbage cleanup (as some server setups will have random gc turned off)
+		if (!empty($bigtree["config"]["session_handler"]) && $bigtree["config"]["session_handler"] == "db") {
+			$session_handler = new BigTreeSessionHandler;
+			$session_handler->gc(ini_get("session.gc_maxlifetime"));
+		}
 	}
 
 	// Tell the admin we've ran cron recently.
 	$admin->updateInternalSettingValue("bigtree-internal-cron-last-run", time());
-
-	// Ping bigtreecms.org with current version stats
-	if (empty($bigtree["config"]["disable_ping"])) {
-		BigTree::cURL("https://www.bigtreecms.org/ajax/ping/?www_root=".urlencode(WWW_ROOT)."&version=".urlencode(BIGTREE_VERSION));
-	}
-
-	// Re-generate sitemap.xml.
-	$sitemap = new BigTreeSitemapGenerator;
-	$xml = $sitemap->generateSitemap();
-	$sitemap->saveFile($xml);
-
-	// If we're using database-based sessions, do a garbage cleanup (as some server setups will have random gc turned off)
-	if (!empty($bigtree["config"]["session_handler"]) && $bigtree["config"]["session_handler"] == "db") {
-		$session_handler = new BigTreeSessionHandler;
-		$session_handler->gc(ini_get("session.gc_maxlifetime"));
-	}
 
 	// Generate AI change summaries last, since a large backlog can take a while (stops after 30 minutes, the rest waits for the next run)
 	BigTreeAdmin::runPageChangeSummaryQueue(1800, php_sapi_name() == "cli");

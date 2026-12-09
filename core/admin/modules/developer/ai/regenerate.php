@@ -74,7 +74,10 @@
 			$.secureAjax(root + "process-summaries/", { type: "POST", dataType: "json" }).done(function(json) {
 				var done = Math.max(total - json.remaining, 0);
 
-				if (json.error) {
+				if (json.busy) {
+					showStatus("Summaries are being generated in the background… " + done + " of " + total + " complete.");
+					setTimeout(processBatch, 10000);
+				} else if (json.error) {
 					fail("Stopped after " + done + " of " + total + " summaries: " + json.error + " The rest will be retried when cron runs.");
 				} else if (json.remaining > 0) {
 					showStatus("Generating summaries… " + done + " of " + total + " complete.");
