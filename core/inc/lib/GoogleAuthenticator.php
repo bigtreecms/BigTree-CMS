@@ -40,7 +40,10 @@
 		}
 	
 		public static function getCode($secret, $timeSlice = null) {
-			$timeSlice = floor(time() / 30);
+			if ($timeSlice === null) {
+				$timeSlice = floor(time() / 30);
+			}
+
 			$secret = static::base32Decode($secret);
 	
 			// Pack time into binary string
