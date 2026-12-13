@@ -2568,6 +2568,8 @@ var BigTreeMatrix = function(settings) {
 		var AddInstructions = Container.find(".multi_widget_instructions").eq(0);
 		var Columns = settings.columns;
 		var Count;
+		var Definition = settings.definition;
+		var Signature = settings.signature;
 		var FrontEndEditor = settings.front_end_editor;
 		var Key = settings.key;
 		var List = $(settings.list);
@@ -2587,7 +2589,8 @@ var BigTreeMatrix = function(settings) {
 				key: Key,
 				tab_index: TabIndex,
 				front_end_editor: FrontEndEditor,
-				columns: Columns
+				definition: Definition,
+				signature: Signature
 			}, function() {
 				List.append(li);
 				BigTree.formHooks(li);
@@ -2650,7 +2653,8 @@ var BigTreeMatrix = function(settings) {
 					key: Key,
 					tab_index: TabIndex,
 					front_end_editor: FrontEndEditor,
-					columns: Columns,
+					definition: Definition,
+					signature: Signature
 				}, function() {
 					BigTree.formHooks(field_container);
 					BigTreeCustomControls(field_container);
@@ -2981,6 +2985,8 @@ var BigTreeMediaGallery = function(settings) {
 		var List = $(settings.list);
 		var Max;
 		var Settings;
+		var Definition;
+		var Signature;
 		var Type;
 
 		function addItem(e) {
@@ -2997,11 +3003,11 @@ var BigTreeMediaGallery = function(settings) {
 			var li = $("<li>");
 
 			li.load("admin_root/ajax/media-gallery/", {
-				columns: Columns,
 				count: Count,
 				key: Key,
 				type: Type,
-				settings: Settings,
+				definition: Definition,
+				signature: Signature
 			}, function () {
 				List.append(li);
 				BigTree.formHooks(li);
@@ -3093,6 +3099,8 @@ var BigTreeMediaGallery = function(settings) {
 		Count = List.find("> li").length;
 		Max = settings.max ? settings.max : 0;
 		Settings = settings.settings;
+		Definition = settings.definition;
+		Signature = settings.signature;
 
 		// If they've exceed or are at the max, hide the add button
 		if (Max && Count >= Max) {

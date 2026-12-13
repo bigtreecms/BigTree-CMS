@@ -5,16 +5,30 @@
 		$existing_data = [];
 	}
 	
-	$key = $_POST["key"];
-	$count = $_POST["count"];
-	$tabindex = $_POST["tab_index"] ?? 1;
+	// Column definitions must be the server-signed ones drawn by the matrix field type, never client-supplied
+	$definition = $bigtree["matrix_definition"] ?? BigTreeAdmin::verifyFieldDefinition($_POST["definition"] ?? "", $_POST["signature"] ?? "");
+
+	if (!is_array($definition) || !isset($definition["columns"]) || !is_array($definition["columns"])) {
+		header($_SERVER["SERVER_PROTOCOL"]." 403 Forbidden");
+		die("This form has expired. Please reload the page and try again.");
+	}
+
+	$key = (string) ($_POST["key"] ?? "");
+	$count = intval($_POST["count"] ?? 0);
+
+	if (preg_match('/["\'<>&]/', $key)) {
+		header($_SERVER["SERVER_PROTOCOL"]." 400 Bad Request");
+		die();
+	}
+
+	$tabindex = intval($_POST["tab_index"] ?? 1);
 	$cached_types = $admin->getCachedFieldTypes();
 	
 	$bigtree["field_types"] = $cached_types["callouts"];
 	$bigtree["field_namespace"] = uniqid("callout_field_");
 	$bigtree["html_fields"] = [];
 	$bigtree["simple_html_fields"] = [];
-	$bigtree["matrix_columns"] = $_POST["columns"];
+	$bigtree["matrix_columns"] = $definition["columns"];
 	
 	if (!empty($_POST["front_end_editor"]) && $_POST["front_end_editor"] != "false") {
 		define("BIGTREE_FRONT_END_EDITOR", true);

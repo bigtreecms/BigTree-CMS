@@ -70,12 +70,18 @@
 	</footer>
 </div>
 
+<?php
+	// Columns are signed so the matrix AJAX endpoints only ever draw server-defined fields
+	$signed_definition = BigTreeAdmin::signFieldDefinition(["columns" => $field["settings"]["columns"]]);
+?>
 <script>
 	BigTreeMatrix({
 		selector: "#<?=$field["id"]?>",
 		list: "#<?=$field["id"]?>_list",
 		key: "<?=$field["key"]?>",
 		columns: <?=json_encode($field["settings"]["columns"])?>,
+		definition: <?=json_encode($signed_definition["payload"])?>,
+		signature: <?=json_encode($signed_definition["signature"])?>,
 		max: <?=$max?>,
 		style: "list",
 		front_end_editor: <?=(defined("BIGTREE_FRONT_END_EDITOR") ? "true" : "false")?>

@@ -219,6 +219,10 @@
 	</footer>
 </div>
 
+<?php
+	// Columns and settings are signed so the media gallery AJAX endpoint only ever draws server-defined fields
+	$signed_definition = BigTreeAdmin::signFieldDefinition(["columns" => $columns, "settings" => $media_settings]);
+?>
 <script>
 	BigTreeMediaGallery({
 		selector: "#<?=$field["id"]?>",
@@ -226,6 +230,8 @@
 		list: "#<?=$field["id"]?>_list",
 		columns: <?=json_encode($columns)?>,
 		settings: <?=json_encode($media_settings)?>,
+		definition: <?=json_encode($signed_definition["payload"])?>,
+		signature: <?=json_encode($signed_definition["signature"])?>,
 		max: <?=$max?>
 	});
 </script>
