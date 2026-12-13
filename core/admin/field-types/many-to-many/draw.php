@@ -30,7 +30,7 @@
 
 		// If we have a parser, send a list of the available items through it.
 		if (isset($field["settings"]["mtm-list-parser"]) && $field["settings"]["mtm-list-parser"]) {
-			$list = call_user_func($field["settings"]["mtm-list-parser"],$list,true);
+			$list = BigTreeAdmin::runFieldParser($field["settings"]["mtm-list-parser"], $list, true);
 		}
 
 		// Cache for future iterations of this field to not re-lookup DB list.
@@ -70,7 +70,7 @@
 	}
 
 	if (isset($field["settings"]["mtm-list-parser"]) && $field["settings"]["mtm-list-parser"]) {
-		$entries = call_user_func($field["settings"]["mtm-list-parser"],$entries,false);
+		$entries = BigTreeAdmin::runFieldParser($field["settings"]["mtm-list-parser"], $entries, false);
 	}
 
 	// Remove items from the list that have already been tagged.

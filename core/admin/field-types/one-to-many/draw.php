@@ -31,7 +31,7 @@
 
 	// If we have a parser, send a list of the entries through it.
 	if (!empty($field["settings"]["parser"])) {
-		$entries = call_user_func($field["settings"]["parser"],$entries,false);
+		$entries = BigTreeAdmin::runFieldParser($field["settings"]["parser"], $entries, false);
 	}
 
 	// Pull from the cache if we have it
@@ -48,7 +48,7 @@
 
 		// If we have a parser, send a list of the available items through it.
 		if (!empty($field["settings"]["parser"])) {
-			$list = call_user_func($field["settings"]["parser"], $list, true);
+			$list = BigTreeAdmin::runFieldParser($field["settings"]["parser"], $list, true);
 		}
 
 		static::$FieldCache[$field["cache_id"]] = [
