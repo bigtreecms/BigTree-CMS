@@ -2,9 +2,15 @@
 	/*
 		Class: BigTreeSessionHandler
 			A session handler for storing BigTree sessions in the database.
+
+			The handler does not lock a session while a request runs, so overlapping requests for the same session
+			each work on the copy they read. To keep a request that did not change the session from overwriting
+			changes another request saved in the meantime, it implements updateTimestamp(): with session.lazy_write
+			on (PHP's default), PHP calls it instead of write() when the data is unchanged, and it only refreshes
+			last_accessed. Two overlapping requests that both change the session still overwrite each other.
 	*/
 
-	class BigTreeSessionHandler implements SessionHandlerInterface {
+	class BigTreeSessionHandler implements SessionHandlerInterface, SessionUpdateTimestampHandlerInterface {
 
 		private static $BotAgents = [
 			'Googlebot',
@@ -68,11 +74,31 @@
 		public function write($session_id, $session_data): bool {
 			if (!$this->Exists) {
 				SQL::query("INSERT INTO bigtree_sessions (`id`, `last_accessed`, `data`, `ip_address`, `user_agent`) VALUES (?, ?, ?, ?, ?)", $session_id, time(), $session_data, BigTree::remoteIP(), $_SERVER["HTTP_USER_AGENT"]);
+				// Later writes in this request (e.g. after session_regenerate_id) update the row
+				$this->Exists = true;
 			} else {
 				SQL::update("bigtree_sessions", $session_id, ["last_accessed" => time(), "data" => $session_data]);
 			}
 
 			return true;
+		}
+
+		// Called instead of write() when the request left the session data unchanged
+		public function updateTimestamp($session_id, $session_data): bool {
+			// A session without a row yet is created exactly as write() always has
+			if (!$this->Exists) {
+				return $this->write($session_id, $session_data);
+			}
+
+			// Don't write the data back -- another request may have changed it since this one read it
+			SQL::update("bigtree_sessions", $session_id, ["last_accessed" => time()]);
+
+			return true;
+		}
+
+		// Only called when session.use_strict_mode is on: accept IDs that have a session row
+		public function validateId($session_id): bool {
+			return (bool) SQL::exists("bigtree_sessions", $session_id);
 		}
 
 		public function destroy($session_id): bool {
@@ -119,7 +145,8 @@
 				"samesite" => !empty($bigtree["config"]["ssl_only_session_cookie"]) ? "None" : "Lax",
 			]);
 
-			session_start(array("gc_maxlifetime" => static::$Timeout));
+			// lazy_write makes PHP call updateTimestamp() rather than write() for unchanged sessions
+			session_start(array("gc_maxlifetime" => static::$Timeout, "lazy_write" => true));
 		}
 
 	}
