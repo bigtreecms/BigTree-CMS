@@ -32,8 +32,8 @@
 
 	// If we have a parser, send a list of the entries and available items through it.
 	if (!empty($field["settings"]["parser"])) {
-		$list = call_user_func($field["settings"]["parser"],$list,true);
-		$entries = call_user_func($field["settings"]["parser"],$entries,false);
+		$list = BigTreeAdmin::runFieldParser($field["settings"]["parser"], $list, true);
+		$entries = BigTreeAdmin::runFieldParser($field["settings"]["parser"], $entries, false);
 	}
 
 	// Remove items from the list that have already been used

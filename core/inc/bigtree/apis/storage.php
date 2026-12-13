@@ -9,9 +9,10 @@
 		public $AutoJPEG = false;
 		public $DisabledFileError = false;
 		public $DisabledFileExtensions = [
-			"exe", "com", "bat", "rb", "py", "cgi", "pl",
-			"sh", "asp", "aspx", "htaccess", "phar",
-			"php", "php3", "php4", "php5", "phtml"
+			"exe", "com", "bat", "cmd", "rb", "py", "cgi", "pl", "fcgi",
+			"sh", "asp", "aspx", "asa", "cer", "jsp", "jspx",
+			"htaccess", "htpasswd", "ini", "shtml", "shtm", "stm",
+			"phar", "inc", "php", "phtml"
 		];
 		public $Service = "";
 		public $Cloud = false;
@@ -158,6 +159,65 @@
 		}
 
 		/*
+			Function: isDisabledFileName
+				Determines whether a file name may not be stored.
+				Every dot-separated segment after the first is checked (so "x.php.jpg" is refused, since Apache
+				may hand any of a file's extensions to PHP), trailing dots, spaces, NUL bytes and NTFS stream
+				suffixes are stripped first, and every PHP-family extension (php7, phps, pht, phtm, ...) is refused.
+				If $bigtree["config"]["upload_allowed_extensions"] is set to an array, the final extension must
+				also be in that list.
+
+			Parameters:
+				file_name - The file name to check.
+
+			Returns:
+				true if the file name is not allowed.
+		*/
+
+		public function isDisabledFileName($file_name) {
+			global $bigtree;
+
+			$name = strtolower(basename(str_replace("\\", "/", (string) $file_name)));
+			$name = preg_replace('/::\$[a-z_]*$/', "", $name);
+			$name = rtrim(str_replace("\0", "", $name), ". \t\r\n");
+
+			if ($name === "" || $name[0] === ".") {
+				// Dot files such as .htaccess or .user.ini
+				return true;
+			}
+
+			$segments = explode(".", $name);
+			array_shift($segments);
+
+			$segments = array_map("trim", $segments);
+			$final_extension = count($segments) ? end($segments) : "";
+
+			// The final extension is checked against the full list
+			if (in_array($final_extension, $this->DisabledFileExtensions)) {
+				return true;
+			}
+
+			// Any extension that a web server may map to a script handler is refused wherever it appears
+			foreach ($segments as $segment) {
+				if (preg_match('/^(php\d*|pht\w*|phps|phar|cgi|fcgi|shtml?)$/', preg_replace('/[^a-z0-9]/', "", $segment))) {
+					return true;
+				}
+			}
+
+			$allowed = $bigtree["config"]["upload_allowed_extensions"] ?? null;
+
+			if (is_array($allowed) && count($allowed)) {
+				$allowed = array_map(function($extension) { return strtolower(ltrim(trim($extension), ".")); }, $allowed);
+
+				if ($final_extension === "" || !in_array($final_extension, $allowed)) {
+					return true;
+				}
+			}
+
+			return false;
+		}
+
+		/*
 			Function: replace
 				Stores a file to the current storage service and replaces any existing file with the same file_name.
 
@@ -175,10 +235,8 @@
 		public function replace($local_file, $file_name, $relative_path, $remove_original = true, $force_local = false) {
 			// Make sure there are no path exploits
 			$file_name = BigTree::cleanFile($file_name);
-			$extension = strtolower(pathinfo($file_name, PATHINFO_EXTENSION));
-
-			// If the file name ends in a disabled extension, fail.
-			if (in_array($extension, $this->DisabledFileExtensions)) {
+			// If the file name has a disabled extension anywhere in it, fail.
+			if ($this->isDisabledFileName($file_name)) {
 				$this->DisabledFileError = true;
 				unlink($local_file);
 
@@ -254,10 +312,8 @@
 		public function store($local_file, $file_name, $relative_path, $remove_original = true, $prefixes = [], $sanitize_file_name = true) {
 			// Make sure there are no path exploits
 			$file_name = BigTree::cleanFile($file_name);
-			$extension = strtolower(pathinfo($file_name, PATHINFO_EXTENSION));
-
-			// If the file name ends in a disabled extension, fail.
-			if (in_array($extension, $this->DisabledFileExtensions)) {
+			// If the file name has a disabled extension anywhere in it, fail.
+			if ($this->isDisabledFileName($file_name)) {
 				$this->DisabledFileError = true;
 				unlink($local_file);
 

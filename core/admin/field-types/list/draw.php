@@ -62,7 +62,11 @@
 
 	// If we have a parser, send a list of the available items through it.
 	if (isset($field["settings"]["parser"]) && $field["settings"]["parser"]) {
-		$list = call_user_func($field["settings"]["parser"],$list);
+		$list = BigTreeAdmin::runFieldParser($field["settings"]["parser"], $list);
+	}
+
+	if (!is_array($list)) {
+		$list = array();
 	}
 
 	// If the table was deleted for a database populated list, throw an error.

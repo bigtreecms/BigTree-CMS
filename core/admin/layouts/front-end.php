@@ -45,9 +45,9 @@
 			var CSRFTokenField = "<?=$admin->CSRFTokenField?>";
 			var CSRFToken = "<?=$admin->CSRFToken?>";
 		</script>
-		<script src="<?=ADMIN_ROOT?>js/lib.js"></script>
-		<script src="<?=ADMIN_ROOT?>js/main.js"></script>
-		<script src="<?=ADMIN_ROOT?>js/pages.js"></script>
+		<script src="<?=ADMIN_ROOT?>js/lib.js?<?=BIGTREE_VERSION?>"></script>
+		<script src="<?=ADMIN_ROOT?>js/main.js?<?=BIGTREE_VERSION?>"></script>
+		<script src="<?=ADMIN_ROOT?>js/pages.js?<?=BIGTREE_VERSION?>"></script>
 		<?php
 			if (!empty($bigtree["config"]["wysiwyg_editor"])) {
 		?>

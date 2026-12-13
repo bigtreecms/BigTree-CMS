@@ -6,6 +6,9 @@
 	// Strip out columns as we'll pass options separately
 	$settings = $field["settings"];
 	unset($settings["columns"]);
+
+	// Columns and settings are signed so the media gallery AJAX endpoint only ever draws server-defined fields
+	$signed_definition = BigTreeAdmin::signFieldDefinition(["columns" => $field["settings"]["columns"] ?? [], "settings" => $settings]);
 ?>
 <div class="photo_gallery_widget" id="<?=$field["id"]?>">
 	<ul>
@@ -82,6 +85,8 @@
 				key: "<?=$field["key"]?>",
 				columns: <?=json_encode($field["settings"]["columns"])?>,
 				settings: <?=json_encode($settings)?>,
+				definition: <?=json_encode($signed_definition["payload"])?>,
+				signature: <?=json_encode($signed_definition["signature"])?>,
 				max: <?=$max?>
 			});
 		});

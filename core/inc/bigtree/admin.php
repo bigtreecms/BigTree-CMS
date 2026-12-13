@@ -2900,6 +2900,182 @@
 		}
 
 		/*
+			Function: getFieldDefinitionKey
+				Returns the per-session secret used to sign field definitions handed to the browser.
+				The key lives only in the server-side session and is never sent to the client.
+
+			Returns:
+				A secret key string or null if no session is active.
+		*/
+
+		public static function getFieldDefinitionKey() {
+			if (session_status() !== PHP_SESSION_ACTIVE) {
+				return null;
+			}
+
+			if (empty($_SESSION["bigtree_admin"]["field_definition_key"])) {
+				$_SESSION["bigtree_admin"]["field_definition_key"] = bin2hex(random_bytes(32));
+			}
+
+			return $_SESSION["bigtree_admin"]["field_definition_key"];
+		}
+
+		/*
+			Function: signFieldDefinition
+				Signs a server-built field definition (e.g. a matrix's columns) so that it can round-trip
+				through the browser to an AJAX endpoint without the browser being able to alter it.
+
+			Parameters:
+				definition - An array of field definition data.
+
+			Returns:
+				An array with "payload" (an opaque string) and "signature" keys.
+		*/
+
+		public static function signFieldDefinition($definition) {
+			$payload = base64_encode(json_encode($definition));
+			$key = static::getFieldDefinitionKey();
+
+			return [
+				"payload" => $payload,
+				"signature" => $key ? hash_hmac("sha256", $payload, $key) : "",
+			];
+		}
+
+		/*
+			Function: verifyFieldDefinition
+				Verifies and decodes a field definition signed by signFieldDefinition.
+
+			Parameters:
+				payload - The opaque payload string.
+				signature - The signature string.
+
+			Returns:
+				The decoded definition array, or null if the signature does not match.
+		*/
+
+		public static function verifyFieldDefinition($payload, $signature) {
+			$key = static::getFieldDefinitionKey();
+
+			if (!$key || !is_string($payload) || !is_string($signature) || $payload === "" || $signature === "") {
+				return null;
+			}
+
+			if (!hash_equals(hash_hmac("sha256", $payload, $key), $signature)) {
+				return null;
+			}
+
+			$definition = json_decode(base64_decode($payload, true), true);
+
+			return is_array($definition) ? $definition : null;
+		}
+
+		/*
+			Function: runFieldParser
+				Calls a developer-configured parser function (e.g. a list field's "parser" setting).
+				Only user-defined functions and methods of user-defined classes are allowed; PHP's internal
+				functions (system, exec, assert, file_put_contents, ...) are refused.
+
+			Parameters:
+				parser - A function name, "Class::method" string, or [class, method] array.
+				value - The value to parse (returned unchanged if the parser is refused).
+				...$args - Additional arguments to pass to the parser.
+
+			Returns:
+				The parser's return value, or the original value if the parser was not allowed.
+		*/
+
+		public static function runFieldParser($parser, $value, ...$args) {
+			if (!static::isAllowedFieldParser($parser)) {
+				trigger_error("Refusing to call field parser that is not a user-defined function or method.", E_USER_WARNING);
+
+				return $value;
+			}
+
+			return call_user_func($parser, $value, ...$args);
+		}
+
+		/*
+			Function: isAllowedFieldParser
+				Determines whether a value refers to a user-defined function or a method of a user-defined class.
+
+			Parameters:
+				parser - A function name, "Class::method" string, or [class, method] array.
+
+			Returns:
+				true if the parser is allowed.
+		*/
+
+		public static function isAllowedFieldParser($parser) {
+			if (is_string($parser) && strpos($parser, "::") !== false) {
+				$parser = explode("::", $parser, 2);
+			}
+
+			try {
+				if (is_string($parser)) {
+					if (!function_exists($parser)) {
+						return false;
+					}
+
+					return !(new ReflectionFunction($parser))->isInternal();
+				}
+
+				if (is_array($parser) && count($parser) === 2 && is_string($parser[0]) && is_string($parser[1])) {
+					if (!class_exists($parser[0]) || !method_exists($parser[0], $parser[1])) {
+						return false;
+					}
+
+					$method = new ReflectionMethod($parser[0], $parser[1]);
+
+					return $method->isPublic() && !$method->getDeclaringClass()->isInternal();
+				}
+			} catch (ReflectionException $e) {
+				return false;
+			}
+
+			return false;
+		}
+
+		/*
+			Function: isAllowedFieldTypePath
+				Checks that a resolved field type file lives inside one of the field type directories.
+
+			Parameters:
+				path - A file path.
+
+			Returns:
+				true if the path is inside an allowed field type directory.
+		*/
+
+		public static function isAllowedFieldTypePath($path) {
+			$real_path = realpath($path);
+
+			if (!$real_path) {
+				return false;
+			}
+
+			$roots = [
+				SERVER_ROOT."core/admin/field-types/",
+				SERVER_ROOT."custom/admin/field-types/",
+				SERVER_ROOT."custom/admin/form-field-types/draw/",
+			];
+
+			foreach (glob(SERVER_ROOT."extensions/*/field-types/", GLOB_ONLYDIR) ?: [] as $extension_dir) {
+				$roots[] = $extension_dir;
+			}
+
+			foreach ($roots as $root) {
+				$real_root = realpath($root);
+
+				if ($real_root && strpos($real_path, rtrim($real_root, DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR) === 0) {
+					return true;
+				}
+			}
+
+			return false;
+		}
+
+		/*
 			Function: drawField
 				A helper function that draws a field type.
 
@@ -2943,8 +3119,14 @@
 			// Backwards compatibility
 			$field["options"] = &$field["settings"];
 
-			// Prevent path abuse
-			$field["type"] = BigTree::cleanFile($field["type"]);
+			// Prevent path abuse: field type IDs are simple identifiers, optionally prefixed with "extension*"
+			$field["type"] = BigTree::cleanFile((string) ($field["type"] ?? ""));
+
+			if (!preg_match('/^[A-Za-z0-9_\-.]+(\*[A-Za-z0-9_\-.]+)?$/', $field["type"])) {
+				trigger_error("Invalid field type requested.", E_USER_WARNING);
+
+				return;
+			}
 
 			// Save current context
 			$bigtree["saved_extension_context"] = $bigtree["extension_context"] ?? null;
@@ -2964,7 +3146,7 @@
 				}
 			}
 			
-			if (file_exists($field_type_path)) {
+			if (file_exists($field_type_path) && static::isAllowedFieldTypePath($field_type_path)) {
 				// Don't draw the fieldset for field types that are declared as self drawing.
 				if ($bigtree["field_types"][$field["type"]]["self_draw"]) {
 					include $field_type_path;
@@ -3162,7 +3344,7 @@
 				return false;
 			}
 
-			$hash = sqlescape(md5(md5($user["password"]).md5(uniqid("bigtree-hash".microtime(true)))));
+			$hash = bin2hex(random_bytes(32));
 			sqlquery("UPDATE bigtree_users SET change_password_hash = '$hash' WHERE id = '".$user["id"]."'");
 
 			$login_root = ($bigtree["config"]["force_secure_login"] ? str_replace("http://","https://",ADMIN_ROOT) : ADMIN_ROOT)."login/";

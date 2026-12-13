@@ -8,7 +8,15 @@
 
 	$bigtree["matrix_count"] = intval($_POST["count"]);
 	$bigtree["matrix_key"] = htmlspecialchars($_POST["key"]);
-	$bigtree["matrix_columns"] = $_POST["columns"];
+	// Column definitions must be the server-signed ones drawn by the matrix field type, never client-supplied
+	$definition = $bigtree["matrix_definition"] ?? BigTreeAdmin::verifyFieldDefinition($_POST["definition"] ?? "", $_POST["signature"] ?? "");
+
+	if (!is_array($definition) || !isset($definition["columns"]) || !is_array($definition["columns"])) {
+		header($_SERVER["SERVER_PROTOCOL"]." 403 Forbidden");
+		die("This form has expired. Please reload the page and try again.");
+	}
+
+	$bigtree["matrix_columns"] = $definition["columns"];
 	$bigtree["resources"] = isset($_POST["data"]) ? json_decode(base64_decode($_POST["data"]),true) : array();
 	
 	foreach ($bigtree["resources"] as &$val) {

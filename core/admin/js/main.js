@@ -2978,6 +2978,8 @@ var BigTreeMatrix = function(settings) {
 		var Container;
 		var Count;
 		var CurrentItem;
+		var Definition;
+		var Signature;
 		var FrontEndEditor;
 		var Key;
 		var LastDialog;
@@ -3000,7 +3002,7 @@ var BigTreeMatrix = function(settings) {
 
 			$.ajax("admin_root/ajax/matrix-field/", {
 				type: "POST",
-				data: { columns: Columns, count: Count, key: Key, tab_depth: BigTree.TabIndexDepth, front_end_editor: FrontEndEditor },
+				data: { definition: Definition, signature: Signature, count: Count, key: Key, tab_depth: BigTree.TabIndexDepth, front_end_editor: FrontEndEditor },
 				complete: function(response) {
 					BigTreeDialog({
 						title: "Add Item",
@@ -3074,7 +3076,7 @@ var BigTreeMatrix = function(settings) {
 
 			$.ajax("admin_root/ajax/matrix-field/", {
 				type: "POST",
-				data: { columns: Columns, count: Count, data: CurrentItem.find(".bigtree_matrix_data").val(), key: Key, tab_depth: BigTree.TabIndexDepth, front_end_editor: FrontEndEditor },
+				data: { definition: Definition, signature: Signature, count: Count, data: CurrentItem.find(".bigtree_matrix_data").val(), key: Key, tab_depth: BigTree.TabIndexDepth, front_end_editor: FrontEndEditor },
 				complete: function(response) {
 					BigTreeDialog({
 						title: "Edit Item",
@@ -3199,6 +3201,8 @@ var BigTreeMatrix = function(settings) {
 		// Init routine
 		Key = settings.key;
 		Columns = settings.columns;
+		Definition = settings.definition;
+		Signature = settings.signature;
 		Container = $(settings.selector);
 		AddButton = Container.find(".add_item");
 		List = Container.find(".contain, ul");
@@ -3478,6 +3482,8 @@ var BigTreeMediaGallery = function(settings) {
 		var Container;
 		var Count;
 		var CurrentItem;
+		var Definition;
+		var Signature;
 		var Key;
 		var LastDialog;
 		var List;
@@ -3500,7 +3506,7 @@ var BigTreeMediaGallery = function(settings) {
 
 			$.ajax("admin_root/ajax/media-gallery-field/", {
 				type: "POST",
-				data: { columns: Columns, count: Count, key: Key, type: Type, settings: Settings },
+				data: { definition: Definition, signature: Signature, count: Count, key: Key, type: Type },
 				complete: function(response) {
 					BigTreeDialog({
 						title: "Add Item",
@@ -3563,7 +3569,7 @@ var BigTreeMediaGallery = function(settings) {
 			
 			$.ajax("admin_root/ajax/media-gallery-field/", {
 				type: "POST",
-				data: { columns: Columns, count: Count, data: CurrentItem.find(".bigtree_matrix_data").val(), key: Key, settings: Settings },
+				data: { definition: Definition, signature: Signature, count: Count, data: CurrentItem.find(".bigtree_matrix_data").val(), key: Key },
 				complete: function(response) {
 					BigTreeDialog({
 						title: "Edit Item",
@@ -3646,6 +3652,8 @@ var BigTreeMediaGallery = function(settings) {
 		// Init routine
 		Key = settings.key;
 		Columns = settings.columns;
+		Definition = settings.definition;
+		Signature = settings.signature;
 		Container = $(settings.selector);
 		AddButtons = Container.find(".add_item");
 		List = Container.find(".contain, ul");

@@ -5,6 +5,9 @@
 	
 	$max = !empty($field["settings"]["max"]) ? $field["settings"]["max"] : 0;
 
+	// Columns are signed so the matrix AJAX endpoint only ever draws server-defined fields
+	$signed_definition = BigTreeAdmin::signFieldDefinition(["columns" => $field["settings"]["columns"]]);
+
 	// Callout style
 	if ($field["settings"]["style"] == "callout") {
 		$field["type"] = "callouts"; // Pretend to be callouts to work back-to-back
@@ -61,6 +64,8 @@
 			selector: "#<?=$field["id"]?>",
 			key: "<?=$field["key"]?>",
 			columns: <?=json_encode($field["settings"]["columns"])?>,
+			definition: <?=json_encode($signed_definition["payload"])?>,
+			signature: <?=json_encode($signed_definition["signature"])?>,
 			max: <?=$max?>,
 			style: "callout",
 			front_end_editor: <?=(defined("BIGTREE_FRONT_END_EDITOR") ? "true" : "false")?>
@@ -124,6 +129,8 @@
 				selector: "#<?=$field["id"]?>",
 				key: "<?=$field["key"]?>",
 				columns: <?=json_encode($field["settings"]["columns"])?>,
+			definition: <?=json_encode($signed_definition["payload"])?>,
+			signature: <?=json_encode($signed_definition["signature"])?>,
 				max: <?=$max?>,
 				style: "list",
 				front_end_editor: <?=(defined("BIGTREE_FRONT_END_EDITOR") ? "true" : "false")?>
