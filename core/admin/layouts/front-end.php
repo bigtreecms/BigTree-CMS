@@ -45,9 +45,9 @@
 			var CSRFTokenField = "<?=$admin->CSRFTokenField?>";
 			var CSRFToken = "<?=$admin->CSRFToken?>";
 		</script>
-		<script src="<?=ADMIN_ROOT?>js/lib.js"></script>
-		<script src="<?=ADMIN_ROOT?>js/main.js"></script>
-		<script src="<?=ADMIN_ROOT?>js/pages.js"></script>
+		<script src="<?=ADMIN_ROOT?>js/lib.js?<?=BIGTREE_VERSION?>"></script>
+		<script src="<?=ADMIN_ROOT?>js/main.js?<?=BIGTREE_VERSION?>"></script>
+		<script src="<?=ADMIN_ROOT?>js/pages.js?<?=BIGTREE_VERSION?>"></script>
 		<script src="<?=ADMIN_ROOT?>js/tinymce/tinymce.min.js"></script>
 		<script>BigTree.dateFormat = "<?=BigTree::phpDateTojQuery($bigtree["config"]["date_format"])?>";</script>
 		<?php
