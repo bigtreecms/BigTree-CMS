@@ -20,6 +20,19 @@ We would love to have the community work with us on BigTree.  Guidelines are cur
 Changelog
 ---------
 
+### 4.6.3
+- SECURITY FIX: Remote code execution by any logged-in admin user (any user level) through the Matrix and Media Gallery field endpoints, which drew whatever field definitions the browser sent. Field definitions are now signed when the form is drawn and only signed definitions are accepted. Custom code that calls BigTreeMatrix() or BigTreeMediaGallery() in JavaScript with its own columns must also pass the definition and signature from BigTreeAdmin::signFieldDefinition()
+- SECURITY FIX: List, One to Many, and Many to Many parser functions can no longer be PHP built-in functions; they must be a user-defined function or a public method of a user-defined class
+- SECURITY FIX: Field types are now only drawn from the core, custom, and extension field type directories
+- SECURITY FIX: File uploads now refuse more server-executable extensions (.pht, .php7, .php8, .phps, .phtm, .inc, .shtml and others) anywhere in the file name (e.g. file.php.jpg), along with trailing dot / space tricks and dot files such as .htaccess and .user.ini
+- SECURITY FIX: Password set and reset links now use a cryptographically secure random token (welcome email links were previously predictable)
+- SECURITY FIX: Forwarding headers such as X-Forwarded-For are only trusted when the request comes from a proxy listed in the new trusted_proxies setting, so clients can no longer spoof their IP to avoid IP bans or get past allowed IP ranges. Existing installs keep the old behavior until trusted_proxies is added to /custom/environment.php, and Developer > Security warns when it is missing
+- NEW: IPv6 support for login attempt tracking, IP bans, and the allowed / banned IP lists, which now also accept CIDR blocks (e.g. 192.168.1.0/24 or 2001:db8::/48). Upgrading clears existing login attempts and IP-based bans
+- NEW: Optional upload_allowed_extensions setting to only allow specific file extensions to be uploaded
+- FIXED: With the database session handler, a request that didn't change the session could overwrite changes saved by another request that ran at the same time
+- FIXED: Logging in could fail with a database error if the session's row had been removed before the login was submitted
+- FIXED: Moving a page to its current parent created a route history entry pointing to itself, and redirect loops in route history are now detected. Route history now follows up to 50 moves (previously 5)
+
 ### 4.6.2
 - SECURITY FIX: Password reset links could be used without a valid reset hash, allowing an unauthenticated user to set the password of an existing account (including developers)
 - SECURITY FIX: Normal users could create users and change user permissions by adding extra segments to Users module URLs
