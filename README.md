@@ -1,4 +1,4 @@
-BigTree CMS 4.5
+BigTree CMS 4.6
 ===============
 <http://www.bigtreecms.org/>
 
@@ -19,6 +19,9 @@ We would love to have the community work with us on BigTree.  Guidelines are cur
 
 Changelog
 ---------
+
+### 4.6.3.1
+- HOTFIX: Session bug for remember me
 
 ### 4.6.3
 - SECURITY FIX: Remote code execution by any logged-in admin user (any user level) through the Matrix and Media Gallery field endpoints, which drew whatever field definitions the browser sent. Field definitions are now signed when the form is drawn and only signed definitions are accepted. Custom code that calls BigTreeMatrix() or BigTreeMediaGallery() in JavaScript with its own columns must also pass the definition and signature from BigTreeAdmin::signFieldDefinition()
