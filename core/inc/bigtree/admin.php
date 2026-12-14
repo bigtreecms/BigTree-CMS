@@ -121,6 +121,8 @@
 		*/
 
 		public function __construct() {
+			global $bigtree;
+
 			$this->checkPOSTError();
 
 			if (isset($_SESSION["bigtree_admin"]["email"]) && isset($_SESSION["bigtree_admin"]["csrf_token"])) {

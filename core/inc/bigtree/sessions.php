@@ -39,7 +39,8 @@
 		];
 		private static $Started = false;
 		private static $Timeout = 3600;
-		private $Exists = false;
+		// The ID whose row read() found. session_regenerate_id() reads a new ID mid-request, so existence is tracked per ID.
+		private $ExistingID = null;
 
 		// These aren't needed as the SQL class handles the connection
 		public function open($save_path, $session_name): bool {
@@ -54,10 +55,12 @@
 			$session = SQL::fetch("SELECT * FROM bigtree_sessions WHERE id = ?", $session_id);
 
 			if (!$session) {
+				$this->ExistingID = null;
+
 				return "";
 			}
 
-			$this->Exists = true;
+			$this->ExistingID = $session_id;
 
 			// Invalidate a session that is too old's data
 			if ($session["last_accessed"] < time() - self::$Timeout) {
@@ -72,10 +75,10 @@
 		}
 
 		public function write($session_id, $session_data): bool {
-			if (!$this->Exists) {
-				SQL::query("INSERT INTO bigtree_sessions (`id`, `last_accessed`, `data`, `ip_address`, `user_agent`) VALUES (?, ?, ?, ?, ?)", $session_id, time(), $session_data, BigTree::remoteIP(), $_SERVER["HTTP_USER_AGENT"]);
-				// Later writes in this request (e.g. after session_regenerate_id) update the row
-				$this->Exists = true;
+			// A row read() didn't find may exist by now: BigTree renames the old row to the new ID after session_regenerate_id()
+			if ($session_id !== $this->ExistingID && !SQL::exists("bigtree_sessions", $session_id)) {
+				SQL::query("INSERT INTO bigtree_sessions (`id`, `last_accessed`, `data`, `ip_address`, `user_agent`) VALUES (?, ?, ?, ?, ?)", $session_id, time(), $session_data, BigTree::remoteIP(), $_SERVER["HTTP_USER_AGENT"] ?? "");
+				$this->ExistingID = $session_id;
 			} else {
 				SQL::update("bigtree_sessions", $session_id, ["last_accessed" => time(), "data" => $session_data]);
 			}
@@ -85,8 +88,8 @@
 
 		// Called instead of write() when the request left the session data unchanged
 		public function updateTimestamp($session_id, $session_data): bool {
-			// A session without a row yet is created exactly as write() always has
-			if (!$this->Exists) {
+			// A session whose row this request didn't read is saved by write(), which creates the row if needed
+			if ($session_id !== $this->ExistingID) {
 				return $this->write($session_id, $session_data);
 			}
 
